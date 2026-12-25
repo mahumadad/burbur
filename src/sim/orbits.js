@@ -76,7 +76,9 @@ export function orbitFromState(x, z, vx, vz, mu, t) {
   const rv = x * vx + z * vz
   const ex = ((v2 - mu / r) * x - rv * vx) / mu
   const ez = ((v2 - mu / r) * z - rv * vz) / mu
-  const e = Math.hypot(ex, ez)
+  // Sin giro propio la elipse se cierra en una recta (e = 1) y el redondeo la pasa:
+  // de ahí en adelante todo saldría NaN.
+  const e = Math.min(0.999, Math.hypot(ex, ez))
   const dir = x * vz - z * vx >= 0 ? 1 : -1
   const arg = e > 1e-9 ? Math.atan2(ez, ex) : Math.atan2(z, x)
   const nu = dir * (Math.atan2(z, x) - arg)

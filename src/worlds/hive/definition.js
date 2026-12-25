@@ -28,7 +28,7 @@ export const CONFIG = {
   swarm: { minSec: 900, spreadSec: 900, at: [7, 4], gatherSec: 7, outSec: 15, awaySec: 16 },
   alarm: { speed: 24, fade: 0.55, width: 3.5 },
   // Segundos mínimos entre dos avisos del mismo tipo.
-  cadence: { dance: 20, birth: 24, capped: 30, wasp: 60, heatball: 45, waspdown: 45, swarm: 600 },
+  cadence: { dance: 20, birth: 24, capped: 30, wasp: 60, heatball: 45, waspdown: 45, waspleft: 45, swarm: 600 },
 
   // Por debajo de esta temperatura, o fuera de este horario, nadie vuela.
   flying: { minTemp: 10, from: 6, to: 20 },
@@ -179,6 +179,9 @@ export const LEXICON = {
     waspdown: (ctx, ev) => line(ev.lost > 0
       ? `La avispa no aguanta el calor y cae del panal. Mató a ${ev.lost} ${ev.lost === 1 ? 'obrera' : 'obreras'}; las que nazcan tomarán su lugar.`
       : 'La avispa no aguanta el calor y cae del panal.', 'cae la avispa'),
+    waspleft: (ctx, ev) => line(ev.lost > 0
+      ? `La avispa se cansa y sale por la piquera. Deja ${ev.lost} ${ev.lost === 1 ? 'obrera muerta' : 'obreras muertas'}; las que nazcan tomarán su lugar.`
+      : 'La avispa no encuentra presa y sale por la piquera.', 'se va la avispa'),
     swarm: () => line('Enjambrazón: media colmena alza el vuelo en busca de un hogar nuevo.', 'enjambrazón'),
   },
 }

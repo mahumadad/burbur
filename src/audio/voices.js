@@ -11,5 +11,11 @@ const VOICES = new Map([
   ['queen', 'buzz'], ['forager', 'buzz'], ['nurse', 'buzz'], ['drone', 'buzz'],
 ])
 
+// Los cazadores de la poza comparten tipo con el zorro, pero no tienen patas.
+const FOOTLESS = /estrella|loco/
+
 /** @returns {string|null} la voz, o null si el tipo usa la de siempre */
-export function extraVoice(type) { return VOICES.get(type) ?? null }
+export function extraVoice(type, name = '') {
+  if (type === 'predator' && FOOTLESS.test(name)) return null
+  return VOICES.get(type) ?? null
+}

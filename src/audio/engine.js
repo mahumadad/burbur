@@ -233,7 +233,7 @@ export async function createAudio(cfg) {
     faunaPan.pan.value = PAN[dir] ?? 0
     const t = Tone.now()
     const n = name.toLowerCase()
-    const extra = extraVoice(type)
+    const extra = extraVoice(type, n)
     if (extra) {
       if (extra === 'tone') chirp(196 + rand() * 60, 196, 0.5, t)
       else if (extra === 'shimmer') { for (let k = 0; k < 4; k++) chirp(2400 - k * 320, 2200 - k * 320, 0.09, t + k * 0.07) }

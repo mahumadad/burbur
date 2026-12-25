@@ -425,3 +425,26 @@ describe('límites del ataque y de las bajas', () => {
     expect(last.mode).toBe('gone')
   })
 })
+
+describe('la avispa y el resto de la colmena', () => {
+  it('no sale el enjambre con la avispa adentro', () => {
+    const h = make(11)
+    h.state.wasp.state = 'entering'
+    h.state.swarm.wait = 0
+    stepHive(h.state, CONFIG, 0.05, noon(), h.rand)
+    expect(h.state.workers.some((w) => w.mode === 'swarm')).toBe(false)
+  })
+
+  it('si la avispa se va viva, también se cuentan sus víctimas', () => {
+    const cfg = { ...CONFIG, wasp: { ...CONFIG.wasp, guardSec: [99, 99], stayMaxSec: 10 } }
+    const { state, rand } = make(11)
+    state.wasp.wait = 0
+    const events = []
+    for (let i = 0; i < 400; i++) events.push(...stepHive(state, cfg, 0.05, noon(), rand))
+    const left = events.filter((e) => e.kind === 'waspleft')
+    expect(left).toHaveLength(1)
+    expect(left[0].lost).toBe(state.raid.lost)
+    expect(left[0].lost).toBeGreaterThan(0)
+    expect(events.some((e) => e.kind === 'waspdown')).toBe(false)
+  })
+})

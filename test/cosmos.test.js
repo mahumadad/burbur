@@ -1,10 +1,19 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { CONFIG, CENSUS, LEXICON, PROFILE, slotClass } from '../src/worlds/cosmos/definition.js'
 import { EVENT_KINDS } from '../src/sim/solarSystem.js'
 import { createCensus } from '../src/sim/agents.js'
 import { createEcosystem } from '../src/sim/ecosystem.js'
 import { createEventEngine } from '../src/sim/events.js'
 import { narrate } from '../src/sim/narrator.js'
+import { portraitOrbit } from '../src/render/stageOptions.js'
+import { CONFIG as APP } from '../src/config.js'
+import { createCosmosScene } from '../src/worlds/cosmos.js'
+
+const stages = vi.hoisted(() => [])
+vi.mock('../src/render/stage.js', async () => {
+  const { createFakeStage } = await import('./helpers/fakeStage.js')
+  return { createStage: (container, cfg) => createFakeStage(container, cfg, stages) }
+})
 
 const TYPES = ['planet', 'comet', 'asteroid', 'moon', 'sky']
 const count = (type) => Array.from({ length: 18 }, (_, i) => slotClass(i)).filter((t) => t === type).length
@@ -85,5 +94,44 @@ describe('léxico de COSMOS', () => {
       }
     }
     expect([...types]).toEqual(expect.arrayContaining(['sound', 'overview', 'shift', 'conflict', 'moment']))
+  })
+})
+
+describe('escena de COSMOS', () => {
+  const mount = (w, h) => {
+    const world = createCosmosScene({ clientWidth: w, clientHeight: h }, APP, [])
+    return { world, stage: stages.at(-1) }
+  }
+
+  it('dibuja cuadro tras cuadro sin posiciones rotas, también al agitar', () => {
+    const { world, stage } = mount(1280, 720)
+    const eco = createEcosystem(APP.ecosystem, Math.random)
+    eco.setProfile(PROFILE)
+    for (let i = 0; i < 200; i++) {
+      if (i % 40 === 20) world.scare(1)
+      world.update({ flash: new Float32Array(24) }, 0.05, eco.update(0.05))
+    }
+    expect(stage.rendered).toBe(200)
+    let checked = 0, broken = 0
+    stage.scene.traverse((o) => {
+      const pos = o.geometry?.attributes?.position
+      checked += pos ? 1 : 0
+      broken += pos && !pos.array.every(Number.isFinite) ? 1 : 0
+      broken += o.position.toArray().every(Number.isFinite) ? 0 : 1
+    })
+    expect(checked).toBeGreaterThan(20)
+    expect(broken).toBe(0)
+  })
+
+  it('al girar el teléfono la cámara se aleja y vuelve, respetando el zoom', () => {
+    const { stage } = mount(1280, 720)
+    const dist = () => stage.camera.position.distanceTo(stage.controls.target)
+    const wide = dist()
+    stage.camera.aspect = 375 / 812
+    stage.onResize(stage.metrics)
+    expect(dist() / wide).toBeCloseTo(portraitOrbit(1, 375 / 812), 5)
+    stage.camera.aspect = 1280 / 720
+    stage.onResize(stage.metrics)
+    expect(dist()).toBeCloseTo(wide, 5)
   })
 })

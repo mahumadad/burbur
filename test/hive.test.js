@@ -109,7 +109,7 @@ describe('léxico de COLMENA', () => {
   const ctx = { phase: PROFILE.phases[6], weather: 'ola de calor' }
 
   it('cada suceso que emite la simulación tiene su frase', () => {
-    expect(EVENT_KINDS).toEqual(['dance', 'birth', 'capped', 'wasp', 'heatball', 'waspdown', 'swarm'])
+    expect(EVENT_KINDS).toEqual(['dance', 'birth', 'capped', 'wasp', 'heatball', 'waspdown', 'waspleft', 'swarm'])
     for (const kind of EVENT_KINDS) {
       expect(typeof LEXICON.byKind[kind]).toBe('function')
       for (const agent of ['pecoreadora Azahar', undefined]) {
@@ -258,6 +258,10 @@ describe('escena de COLMENA', () => {
     collect(run(world, 10, 'soleado', { phaseIndex: 0, temperature: 6 }))
     state.wasp.wait = 0
     collect(run(world, 40))
+    state.wasp.wait = 0
+    collect(run(world, 1))
+    state.wasp.age = 1e3 // se cansa y se va viva
+    collect(run(world, 10))
     state.swarm.wait = 0
     collect(run(world, 20))
     world.scare(1)

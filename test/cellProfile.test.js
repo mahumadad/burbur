@@ -65,6 +65,14 @@ describe('perfil de ecosistema por mundo', () => {
     expect(WEATHERS).toContain(s.weather)
   })
 
+  it('al cambiar de mundo no queda pegado el nombre de la estación anterior', () => {
+    const eco = createEcosystem(CFG, Math.random)
+    eco.setProfile(CELL_PROFILE)
+    eco.state.seasonLabel = 'quillay en flor' // así la escribe cada escena
+    eco.setProfile(FOREST_PROFILE)
+    expect(eco.update(1).seasonLabel).toBeUndefined()
+  })
+
   it('hunting es el pico de actividad; resting, el mínimo', () => {
     // El macrófago ya no tiene un clímax mitótico en su ritmo diario (la
     // mitosis pasó a ser un acontecimiento ocasional aparte, gateado por

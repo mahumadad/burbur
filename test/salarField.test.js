@@ -108,13 +108,15 @@ describe('el salar entero', () => {
 
   it('mientras comen, ningún flamenco se sale de la laguna aunque cambie la estación', () => {
     const ctx = make()
-    let outside = 0
+    let outside = 0, seen = 0
     for (const seasonT of [0.35, 0.8, 0.35]) {
       run(ctx, 100, { seasonT }, { each: (s) => {
         if (s.flock.mode !== 'feed') return
+        seen++
         for (const b of s.flock.birds) if (!inLagoon(CONFIG.lagoons[0], b.x, b.z, s.water.spread)) outside++
       } })
     }
+    expect(seen).toBeGreaterThan(100)
     expect(outside).toBe(0)
   })
 

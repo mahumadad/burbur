@@ -13,7 +13,7 @@ const TAU = Math.PI * 2
 const GOLDEN = 2.39996
 const BORN_SEC = 3.5
 const FALL_SEC = 2.5
-export const EVENT_KINDS = ['dance', 'birth', 'capped', 'wasp', 'heatball', 'waspdown', 'swarm']
+export const EVENT_KINDS = ['dance', 'birth', 'capped', 'wasp', 'heatball', 'waspdown', 'waspleft', 'swarm']
 /** Muerta: cayendo del panal, o ya en el fondo. Su lugar lo toma una recién nacida. */
 const isDead = (b) => b.mode === 'dead' || b.mode === 'gone'
 /** Cuántas abejas vivas hay, contando las que andan afuera. */
@@ -396,6 +396,7 @@ function stepWaspIn(state, cfg, dt, flying, events, rand) {
   }
   const canEnter = flying && state.swarm.left <= 0
   const raid = state.raid
+  const inside = wasp.state === 'entering'
   for (const kind of stepWasp(wasp, dt, cfg.wasp, { canEnter, touching }, rand)) {
     if (kind === 'wasp') {
       const [soon, late] = cfg.wasp.guardSec
@@ -404,6 +405,7 @@ function stepWaspIn(state, cfg, dt, flying, events, rand) {
     }
     tell(state, cfg, events, kind, kind === 'waspdown' ? { lost: raid.lost } : undefined)
   }
+  if (inside && wasp.state === 'leaving') tell(state, cfg, events, 'waspleft', { lost: raid.lost })
   if (wasp.state !== 'entering') return
   raid.guard -= dt
   raid.bite -= dt

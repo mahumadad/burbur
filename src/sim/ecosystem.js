@@ -282,6 +282,7 @@ export function createEcosystem(cfg, rand = Math.random) {
   function setProfile(next) {
     if (!next || next === profile) return
     profile = next
+    state.seasonLabel = undefined // la escribe la escena que tiene estación propia
     phaseLen = cfg.dayLengthSec / profile.phases.length
     // El clima del perfil viejo no existe en la tabla nueva: sin esto, todo lo
     // que se deriva de él saldría NaN.

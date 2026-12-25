@@ -153,3 +153,30 @@ describe('cometas fuera del plano', () => {
     })
   })
 })
+
+describe('sacudidas repetidas', () => {
+  const bad = (field) => field.comets.filter((c) => ![c.x, c.y, c.z, c.r].every(Number.isFinite)
+    || !(c.orbit.a > 0) || !(c.orbit.e < 1)).length
+
+  it('sacudir sin parar un minuto no rompe ningún cometa', () => {
+    let broken = 0
+    for (let seed = 1; seed <= 60; seed++) {
+      const rand = seeded(seed * 97)
+      const field = createComets(C, 6, MU, rand)
+      for (let t = 0; t < 60; t += 0.7) perturbInward(field, C, 1, t, rand)
+      broken += bad(field)
+    }
+    expect(broken).toBe(0)
+  })
+
+  it('una sola sacudida fuerte deja a todos ligados a la estrella', () => {
+    let broken = 0
+    for (let seed = 1; seed <= 300; seed++) {
+      const rand = seeded(seed * 131)
+      const field = createComets(C, 6, MU, rand)
+      perturbInward(field, C, 1, 0, rand)
+      broken += bad(field)
+    }
+    expect(broken).toBe(0)
+  })
+})

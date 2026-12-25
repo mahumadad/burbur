@@ -145,16 +145,12 @@ const jitter = (i, k = 0) => {
 export function createCosmosScene(container, cfg, agentNames = []) {
   const rc = cfg.render
   const q = Math.random
+  const baseOrbit = P.stage.camera.orbR
+  let fitted = portraitOrbit(baseOrbit, container.clientWidth / container.clientHeight)
 
   const stage = createStage(container, {
     ...cfg,
-    stage: {
-      ...P.stage,
-      camera: {
-        ...P.stage.camera,
-        orbR: portraitOrbit(P.stage.camera.orbR, container.clientWidth / container.clientHeight),
-      },
-    },
+    stage: { ...P.stage, camera: { ...P.stage.camera, orbR: fitted } },
   })
   const { scene, camera, controls } = stage
 
@@ -472,6 +468,12 @@ export function createCosmosScene(container, cfg, agentNames = []) {
     backdrop.uniforms.uProj.value = m.proj
     belt.uProj.value = m.proj
     disk.uProj.value = m.proj
+    const next = portraitOrbit(baseOrbit, camera.aspect)
+    const k = next / fitted
+    fitted = next
+    controls.maxDistance = Math.max(P.stage.orbit.maxDist, next * 1.6)
+    // Se escala la distancia actual, así se respeta el zoom de quien mira.
+    camera.position.sub(controls.target).multiplyScalar(k).add(controls.target)
   }
   stage.setResizeHook(setResize)
 

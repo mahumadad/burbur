@@ -75,3 +75,14 @@ describe('avispa chaqueta amarilla', () => {
     expect(w.state).toBe('away')
   })
 })
+
+describe('bola incompleta', () => {
+  it('si las abejas la sueltan, la avispa queda libre otra vez', () => {
+    const w = make()
+    w.wait = 0
+    run(w, 12, { touching: () => CFG.minBall })
+    expect(w.state).toBe('balled')
+    run(w, 0.1)
+    expect(w.state).toBe('entering')
+  })
+})

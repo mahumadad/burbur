@@ -117,3 +117,15 @@ describe('cadencia de los avisos', () => {
     expect(ofKind(events, 'wave')).toHaveLength(1)
   })
 })
+
+describe('temblor', () => {
+  it('sacude una vez y descansa, no en cada cuadro', () => {
+    const { state, rand } = make()
+    let shakes = 0
+    for (let i = 0; i < 100; i++) {
+      stepField(state, CONFIG, 0.05, eco('temblor'), rand)
+      if (state.quake.left === CONFIG.quake.sec) shakes++ // recién disparado
+    }
+    expect(shakes).toBe(1)
+  })
+})
