@@ -59,6 +59,13 @@ describe('forma del hongo que brilla', () => {
     expect(wide(open)).toBeGreaterThan(wide(shut) * 1.8)
     expect(wide(open)).toBeGreaterThan(4)
   })
+  it('tiene un estípite con cuerpo, del suelo al sombrero, no solo una línea', () => {
+    const p = glowcapGeometry(m, 1, 1).foot.flat()
+    expect(Math.min(...p.map((q) => q[1]))).toBeCloseTo(0, 5)
+    expect(Math.max(...p.map((q) => q[1]))).toBeCloseTo(17, 5)
+    const base = p.filter((q) => q[1] < 0.01).map((q) => Math.hypot(q[0], q[2]))
+    expect(Math.min(...base)).toBeGreaterThan(0.6)
+  })
   it('las láminas cuelgan por debajo del sombrero, entre el pie y el borde', () => {
     const g = glowcapGeometry(m, 1, 1)
     expect(g.gills.length).toBeGreaterThanOrEqual(10)

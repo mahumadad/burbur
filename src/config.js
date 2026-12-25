@@ -357,6 +357,8 @@ export const CONFIG = {
     },
     // El hongo que brilla: vuelve siempre, no hay que ganárselo. Segundos reales.
     glowcap: { count: 9, firstAfter: 25, restSec: 50, budSec: 10, growSec: 22, glowSec: 70, fadeSec: 14 },
+    // Las tropas de hongos que salen del tronco y de la tierra (sim/flush.js).
+    flush: { troops: 14, growSec: 26, standSec: 95, fadeSec: 20, restSec: 12, noticeEvery: 28 },
     // Trampa de nematodos (Pleurotus es nematófago): si un nematodo pasa sobre
     // el micelio a menos de esto, queda atrapado. Es lo que da el nitrógeno.
     trapRadius: 0.05,
@@ -365,11 +367,8 @@ export const CONFIG = {
     worms: { count: 5, respawnMin: 40, respawnMax: 80, speed: 0.025, trapPerSec: 0.06, strugglesFor: 4 },
     trapNoticeEvery: 30,    // s mínimos entre avisos de trampa en el registro
     fauna: 10,              // agentes visibles de fauna del suelo
-    litter: 900,            // puntos de hojarasca
-    // Bajo a propósito: la textura de la corteza la lleva la MALLA ILUMINADA
-    // (placas + fisuras + luz rasante). Con el dither alto, estos puntos sin
-    // iluminar se pintaban encima y aplanaban todo el relieve.
-    logDither: 3800,        // puntos de textura del tronco
+    litter: 1300,           // hojas caídas
+    tufts: 1300,            // tallitos de musgo en el lomo
   },
   // Mundo POZA DE MAREA: una poza rocosa vista DESDE ABAJO DEL AGUA.
   // Ver docs/superpowers/specs/2026-08-13-mundo-poza-marea-design.md

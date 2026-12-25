@@ -445,6 +445,13 @@ export const FUNGUS_LEXICON = {
   glowcap: (ctx, ev) => (ev.kind === 'glow'
     ? { log: 'Los paraguas se abren y encienden la corteza de verde.', short: 'se encienden los hongos' }
     : { log: 'Un botón de luz asoma entre las hifas.', short: 'asoma un hongo' }),
+  // Una tropa entera que se abre a la vez.
+  flush: (ctx, ev) => ({
+    campana: { log: 'Una colonia de campanas se abre sobre la corteza.', short: 'se abren las campanas' },
+    linterna: { log: 'Las linternas anaranjadas se encienden en la madera.', short: 'se encienden las linternas' },
+    parasol: { log: 'Un parasol empuja la hojarasca y despliega el sombrero.', short: 'se abre un parasol' },
+    tinta: { log: 'Los hongos de tinta salen todos juntos de la tierra.', short: 'brota la tinta' },
+  })[ev.form],
 }
 
 // Poza de marea: vocabulario del intermareal rocoso. Además de las acciones por

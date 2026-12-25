@@ -5,6 +5,7 @@ import { createSubstrate, resourceAt, remainingAt, consume, decayClass, updateDe
 import { createNetwork, updateNetwork } from './mycelium.js'
 import { createFruiting, updateFruiting } from './fruiting.js'
 import { createGlowcap, stepGlowcap, chance } from './glowcap.js'
+import { createFlush, stepFlush } from './flush.js'
 import { createRoamers, updateRoamers } from './wander.js'
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -63,6 +64,9 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
   const catches = []
   const fruiting = createFruiting(cc.fruiting)
   const glowcap = createGlowcap(cc.glowcap)
+  // Azar propio: las tropas no le cambian el sorteo a la red ni a la caza.
+  let flushSeed = 0
+  const flush = createFlush(cc.flush, () => chance(++flushSeed * 0.731, 9))
   const nitrogen = { stock: 0, hunted: 0, absorbed: 0, traps: 0 }
   let lastStage = 'dormant'
   let demarcCooldown = 0
@@ -103,6 +107,37 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
       if (Math.abs(u) < shape.halfLen * 0.6 && Math.abs(v) < shape.logRAt(u) * 0.55) near.push({ x: n.x, z: n.z, u, v })
     }
     return near.length ? near[Math.floor(chance(seed) * near.length)] : null
+  }
+
+  /** Dónde sale un hongo de una tropa: en la madera colonizada o en la tierra. */
+  function flushSpot(on, near, own) {
+    const R = shape.R
+    if (on === 'soil') {
+      for (let k = 0; k < 24; k++) {
+        const a = own() * Math.PI * 2, far = near ? 3 + own() * 11 : R * (0.42 + own() * 0.6)
+        const x = (near ? near.x : 0) + Math.cos(a) * far, z = (near ? near.z : 0) + Math.sin(a) * far
+        const [u, v] = shape.worldToUV(x / R, z / R)
+        // Despejado del tronco: el sombrero no puede nacer metido en la corteza.
+        const clear = Math.abs(v) > shape.logRAt(u) * 1.35 || Math.abs(u) > shape.halfLen + shape.logR * 1.2
+        if (clear && Math.hypot(x, z) < R * 1.08) return { x, y: 0, z, up: [0, 1, 0] }
+      }
+      return null
+    }
+    let u, v
+    if (near) { u = near.u + (own() - 0.5) * 0.17; v = near.v + (own() - 0.5) * 0.15 } else {
+      const alive = net.nodes.filter((n) => n.alive && n.side >= 0 && shape.onLogXZ(n.x, n.z))
+      if (!alive.length) return null
+      const n = alive[Math.floor(own() * alive.length)]
+      ;[u, v] = shape.worldToUV(n.x, n.z)
+    }
+    const lr = shape.logRAt(u)
+    u = Math.max(-shape.halfLen * 0.92, Math.min(shape.halfLen * 0.92, u))
+    v = Math.max(-lr * 0.86, Math.min(lr * 0.86, v))
+    const [x, z] = shape.uvToWorld(u, v)
+    // Hacia afuera de la madera, pero buscando el cielo.
+    const s = v / lr, up = [shape.perpX(u) * s, Math.sqrt(1 - s * s) + 0.75, shape.perpZ(u) * s]
+    const m = Math.hypot(...up)
+    return { x: x * R, y: shape.surfaceY(x, z) - 0.2, z: z * R, u, v, up: up.map((c) => c / m) }
   }
 
   function updateWorms(dt, events) {
@@ -197,6 +232,8 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
     const glowing = stepGlowcap(glowcap, cc.glowcap, dt, glowSpot)
     if (glowing) events.push({ type: 'glowcap', kind: glowing })
 
+    events.push(...stepFlush(flush, cc.flush, dt, { moisture, place: flushSpot }))
+
     if (eco) {
       const st = updateFruiting(fruiting, cc.fruiting, dt, {
         nitrogen: nitrogen.stock, temperature: eco.temperature, moisture,
@@ -215,5 +252,5 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
     return { events, barriers }
   }
 
-  return { shape, sub, net, field, seeds, roamers, worms, catches, fruiting, glowcap, nitrogen, step, decayClass: () => rot }
+  return { shape, sub, net, field, seeds, roamers, worms, catches, fruiting, glowcap, flush, nitrogen, step, decayClass: () => rot }
 }

@@ -8,12 +8,12 @@ const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const smooth = (t) => t * t * (3 - 2 * t)
 
 const CAP_R = 6          // radio del sombrero adulto (mundo)
-const STEM_LEN = 2.2
+const STEM_LEN = 3.3
 const FAN = Math.PI * 1.3 // abertura del abanico
-const NA = 16            // gajos del sombrero
-const NT = 3             // anillos del sombrero
-const GILLS = 15
-const STEM_SIDES = 6
+const NA = 34            // gajos del sombrero
+const NT = 7             // anillos del sombrero
+const GILLS = 29
+const STEM_SIDES = 10
 const STEM_SEGS = 5
 
 /** Los hongos de un racimo: tamaño, giro, inclinación, atraso y punto de arranque. */
@@ -52,7 +52,7 @@ export function mushroomGeometry(m, grow, deformed = false) {
   // El normal sale hacia afuera y se levanta apenas; el deforme se estira hacia arriba.
   const rise = deformed ? 0.75 : 0.45
   const axis = (s) => [len * s * (1 - rise * 0.45 * s), len * s * s * rise, Math.sin(s * 3 + m.size * 7) * (deformed ? 0.9 : 0.15) * s]
-  const radius = (s) => m.size * (deformed ? 0.5 : 0.95) * (1 - 0.3 * s) * (0.4 + 0.6 * smooth(g))
+  const radius = (s) => m.size * (deformed ? 0.5 : 1.15) * (1 - 0.3 * s) * (0.4 + 0.6 * smooth(g))
   for (let i = 0; i < STEM_SEGS; i++) {
     const s0 = i / STEM_SEGS, s1 = (i + 1) / STEM_SEGS
     const a = axis(s0), b = axis(s1)

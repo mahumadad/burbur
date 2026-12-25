@@ -4,7 +4,7 @@ import { createDraw, createPointCloud, createLineBuffer } from '../render/engine
 import { createAgentKit } from '../render/engine/agents3d.js'
 import { createTrails } from '../render/engine/trails.js'
 import { PALETTE } from '../config.js'
-import { resourceAt, peelProgress } from '../sim/decay.js'
+import { peelProgress } from '../sim/decay.js'
 import { tipPositions } from '../sim/mycelium.js'
 import { createFungusSim } from '../sim/fungusWorld.js'
 import { growthOf, openOf, lightOf, glowcapGeometry } from '../sim/glowcap.js'
@@ -13,6 +13,8 @@ import { createCluster, mushroomGeometry, createSpore, updateSpores } from '../s
 import { noise2 } from '../render/noise.js'
 import { barkCell } from '../render/bark.js'
 import { lensNDC } from '../render/lens.js'
+import { portraitOrbit } from '../render/stageOptions.js'
+import { createForest } from './fungus/forest.js'
 
 // MUNDO MICELIO — vista cenital de un tramo de tronco podrido colonizado por
 // dos hongos en guerra (spec docs/superpowers/specs/2026-08-11-diseno-mundo-micelio.md).
@@ -42,16 +44,9 @@ function tint(col, k) {
   return [col[0] * k, col[1] * k, col[2] * k]
 }
 
-// Paleta del tronco: corteza parda oscura, albura crema, duramen marrón denso
-// (spec §2/§10). La hojarasca es un pardo verdoso apagado.
+// Paleta del tronco: corteza parda oscura y albura crema (spec §2/§10).
 const C_BARK = [0.24, 0.15, 0.09]
 const C_SAPWOOD = [0.86, 0.78, 0.56]
-const C_HEARTWOOD = [0.40, 0.21, 0.10]
-const C_LITTER = [0.42, 0.36, 0.17]
-// Musgo (verde húmedo) y liquen (costra gris-verdosa pálida) sobre la corteza,
-// como en el tronco escaneado de referencia (GLB).
-const C_MOSS = [0.24, 0.44, 0.16]
-const C_LICHEN = [0.62, 0.68, 0.55]
 // La red brilla con luz propia (foxfire): verde la colonia 0, azul la 1.
 const C_COLONY = [[0.16, 0.95, 0.52], [0.22, 0.5, 1.0]]
 const C_GLOWCAP = [0.35, 1.0, 0.62]
@@ -70,9 +65,6 @@ const LOG_HEIGHT_SCALE = 1.0
 // nuevo cerca del borde del cuadro caía en negro y no se veía expandirse.
 const EDGE_FADE_START = 1.05
 const EDGE_FADE_END = 1.30
-// Cuánto más allá del tronco se busca hojarasca (rejection sampling): más
-// ancho que la banda real de decay.js para no dejar huecos por el rechazo.
-const LITTER_SEARCH_PAD = 0.4
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
 
@@ -81,7 +73,13 @@ export function createFungusScene(container, cfg, agentNames = []) {
   const cc = cfg.fungus
   const rc = cfg.render
 
-  const stage = createStage(container, cfg)
+  // Más baja que la vista aérea de siempre: los hongos se miran de lado, no desde arriba.
+  const ORBIT = 112, LOOK_Y = 7
+  let fitted = portraitOrbit(ORBIT, container.clientWidth / container.clientHeight)
+  const stage = createStage(container, {
+    ...cfg,
+    stage: { camera: { orbR: fitted, theta: 0.62, phi: 1.13, target: [0, LOOK_Y, 0] }, breathe: { baseY: LOOK_Y, ampY: 1.7 } },
+  })
   const { scene, camera, controls } = stage
   const draw = createDraw(rc)
   const kit = createAgentKit(rc)
@@ -104,7 +102,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
   const sub = sim.sub
   // La forma del tronco vive en sim/logShape.js: la misma que usa la simulación.
   const {
-    logAx, logAz, logPx, logPz, halfLen, logR, sink,
+    logAx, logAz, halfLen, logR, sink,
     centerX, centerZ, centerY, perpX, perpZ, worldToUV, uvToWorld,
     logRAt, insideLog, surfaceYUV, surfaceY, netY,
   } = sim.shape
@@ -428,10 +426,9 @@ export function createFungusScene(container, cfg, agentNames = []) {
     }
   }
 
-  let sun, bounce
-  // ─── La malla leñosa completa + su luz. Lambert (NO basic): la textura la
-  // hace la LUZ sobre la geometría rugosa. El resto del mundo es unlit (points/
-  // lines/basic) y no ve estas luces; solo la madera las aprovecha. ───────────
+  const forest = createForest(scene, sim, cfg)
+  // ─── La malla leñosa completa: la textura la hace la LUZ sobre la geometría
+  // rugosa (luna, hongos y red; ver fungus/shaders.js). ──────────────────────
   {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(wPos), 3))
@@ -448,137 +445,8 @@ export function createFungusScene(container, cfg, agentNames = []) {
       const n = Math.hypot(nx, ny, nz) || 1
       nor[i] = nx / n; nor[i + 1] = ny / n; nor[i + 2] = nz / n
     }
-    scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })))
-    // Sol RASANTE (~23° sobre el horizonte). Con el sol casi cenital que había
-    // antes, las fisuras no proyectaban sombra y toda la corteza quedaba con el
-    // mismo valor: plana. La luz baja es lo que convierte el relieve en textura.
-    // Intensidades altas a propósito: three ≥r155 usa iluminación física y el
-    // Lambert divide por π, así que una direccional de 1.0 deja la superficie a
-    // menos de un tercio de su albedo.
-    sun = new THREE.DirectionalLight(0xfff5e8, 3.4)
-    sun.position.set(0.94, 0.4, 0.16)
-    scene.add(sun)
-    // REBOTE frío desde el lado opuesto y bajo. No es un segundo sol: con un
-    // solo direccional la cara del quiebre —que mira justo en contra— quedaba
-    // siempre a contraluz y las astillas no se veían nunca. Débil, para no
-    // aplanar el relieve que consigue el sol rasante.
-    bounce = new THREE.DirectionalLight(0x9fb4d0, 1.1)
-    bounce.position.set(-0.85, 0.3, -0.45)
-    scene.add(bounce)
-    // Ambiente frío y contenido: la fisura tiene que irse casi a negro.
-    scene.add(new THREE.AmbientLight(0x39404f, 0.9))
+    scene.add(new THREE.Mesh(geo, forest.wood))
   }
-
-  // ─── TRONCO (textura): la superficie sólida de arriba le da masa; esto le
-  // pone la CORTEZA (parda, con grietas a lo largo) y la pelusa de musgo encima.
-  // Los anillos de crecimiento solo asoman en los EXTREMOS cortados. ─────────
-  {
-    // (a) Piel de corteza: dither denso y fino de puntos pardos sobre el lomo
-    // AHUSADO, con vetas más oscuras en los surcos + parches de MUSGO (verde, en
-    // el flanco húmedo) y LIQUEN (costras gris-verdosas) — de la referencia GLB.
-    let placed = 0
-    const maxAttempts = cc.logDither * 5
-    for (let a = 0; a < maxAttempts && placed < cc.logDither; a++) {
-      const u = (rnd() * 2 - 1) * (halfLen + logR)
-      const uc = Math.max(-halfLen, Math.min(halfLen, u))
-      const lr = logRAt(uc)
-      const v = (rnd() * 2 - 1) * lr
-      if (!insideLog(u, v)) continue
-      placed++
-      const [x, z] = uvToWorld(u, v)
-      const y = surfaceYUV(u, v) + 0.15
-      const fade = edgeFade(x, z)
-      // Musgo, liquen y corteza desprendida van en MANCHONES. Las frecuencias
-      // tienen que caer varias celdas de ruido dentro del rango real de (u,v):
-      // el tronco mide ~1.4 de largo y ~0.4 de ancho, así que con frecuencias
-      // de 1-3 el ruido no alcanzaba a variar y devolvía casi el mismo valor en
-      // todo el tronco — el musgo salía como MANTA y tapaba toda la corteza.
-      const mossN = noise2(u * 7 + 20, v * 16 + 9)
-      const lichenN = noise2(u * 9 - 12, v * 20 - 4)
-      // Corteza DESPRENDIDA: parches donde ya se cayó y asoma la albura clara
-      // — el rasgo más característico de un tronco en descomposición.
-      const peelN = noise2(u * 5 - 40, v * 11 + 17)
-      let col, size
-      // Más tupido en el flanco -v (el húmedo), ralo en el lomo.
-      const mossThresh = v < -lr * 0.1 ? 0.56 : 0.66
-      if (mossN > mossThresh) {
-        // MUSGO como hojitas orientadas por la NORMAL de la superficie (técnica
-        // de la referencia, doc tronco-musgo.md): en el lomo apuntan hacia
-        // arriba, en los flancos salen de costado siguiendo la curva del tronco,
-        // inclinadas al azar. Verde con variación (+R, -G) → del verde al
-        // amarillento, nunca un verde plano.
-        const nvv = Math.max(-1, Math.min(1, v / lr))          // normal transversal
-        const nup = Math.sqrt(Math.max(0, 1 - nvv * nvv))       // componente hacia arriba
-        // Dirección de la hojita = normal de la sección + inclinación aleatoria.
-        const nx = perpX(u) * nvv, nz = perpZ(u) * nvv          // lateral, siguiendo el eje curvo
-        const len = (1.0 + rnd() * rnd() * 2.4) * (0.6 + mossN * 0.7)
-        const jx = (rnd() - 0.5) * 0.7, jz = (rnd() - 0.5) * 0.7
-        const dx = (nx + jx) * len, dy = (nup + 0.2) * len, dz = (nz + jz) * len
-        const rr = rnd(), gr = rnd()
-        const tone = 0.55 + rnd() * 0.6
-        const base = [C_MOSS[0] * 0.4 * fade, C_MOSS[1] * 0.4 * fade, C_MOSS[2] * 0.4 * fade]
-        const tip = [(C_MOSS[0] + 0.3 * rr) * tone * fade, (C_MOSS[1] * 1.3 - 0.25 * gr) * tone * fade, C_MOSS[2] * tone * fade]
-        draw.pushLine(x * R, y, z * R, x * R + dx, y + dy, z * R + dz, base, tip)
-        draw.pushPoint(x * R + dx, y + dy, z * R + dz, tip, 0.16 + rnd() * 0.2, 0)
-        continue
-      } else if (peelN > 0.70) {
-        col = tint(C_SAPWOOD, (0.55 + rnd() * 0.4) * fade); size = 0.14 + rnd() * 0.16
-      } else if (lichenN > 0.72) {
-        col = tint(C_LICHEN, (0.7 + rnd() * 0.4) * fade); size = 0.14 + rnd() * 0.16
-      } else {
-        // Corteza: surcos longitudinales (bandas de v) + variación por punto.
-        const furrow = 0.5 + 0.5 * Math.abs(Math.sin(v / lr * 7 + Math.sin(u * 3)))
-        const shade = (0.5 + furrow * 0.5) * (0.85 + rnd() * 0.3)
-        col = tint(C_BARK, shade * fade); size = 0.13 + rnd() * 0.16
-      }
-      draw.pushPoint(x * R, y, z * R, col, size, 0)
-    }
-  }
-  {
-    // (b) Grietas de la corteza: líneas onduladas a lo largo del eje sobre el lomo.
-    const cracks = 26
-    for (let c = 0; c < cracks; c++) {
-      const v = (rnd() * 2 - 1) * logR * 0.92
-      const phase = rnd() * 6.28, amp = logR * 0.06
-      let prev = null
-      const segs = 22
-      for (let i = 0; i <= segs; i++) {
-        const u = -halfLen - logR * 0.3 + (2 * halfLen + logR * 0.6) * (i / segs)
-        const vv = v + Math.sin(u * 6 + phase) * amp
-        if (Math.hypot(Math.max(0, Math.abs(u) - halfLen), vv) > logR * 0.98) { prev = null; continue }
-        const [x, z] = uvToWorld(u, vv)
-        const y = surfaceYUV(u, vv) + 0.2
-        if (prev) draw.pushLine(prev[0] * R, prev[1], prev[2] * R, x * R, y, z * R,
-          tint(C_BARK, 0.35 * edgeFade(prev[3], prev[4])), tint(C_BARK, 0.35 * edgeFade(x, z)))
-        prev = [x, y, z, x, z]
-      }
-    }
-  }
-  // (Los anillos de "extremo cortado" se quitaron: el tronco ahora es un tubo
-  // de puntas REDONDEADAS, no una viga con caras cortadas — un anillo plano
-  // flotaría despegado de la punta curva.)
-
-  // ─── HOJARASCA: dither disperso fuera del tronco (layer === 'litter') ─────
-  {
-    const alongHalf = halfLen + logR + LITTER_SEARCH_PAD
-    const acrossHalf = logR + LITTER_SEARCH_PAD
-    let placed = 0
-    const maxAttempts = cc.litter * 6
-    for (let a = 0; a < maxAttempts && placed < cc.litter; a++) {
-      const u = (rnd() * 2 - 1) * alongHalf
-      const v = (rnd() * 2 - 1) * acrossHalf
-      const x = logAx * u + logPx * v
-      const z = logAz * u + logPz * v
-      const res = resourceAt(sub, x, z)
-      if (res.layer !== 'litter') continue
-      placed++
-      const fade = edgeFade(x, z) * (0.7 + rnd() * 0.5)
-      draw.pushPoint(x * R, rnd() * 0.6, z * R, tint(C_LITTER, fade), 0.35 + rnd() * 0.35, 0)
-    }
-  }
-
-  draw.finalizeLines(scene, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }))
-  draw.finalizePoints(scene)
 
   // ─── LA RED (dinámica): sim/mycelium.js, el corazón del mundo (spec §3) ───
   // Las dos colonias —Pleurotus (0) y Trametes (1)— prenden en puntos DISTANTES
@@ -600,6 +468,8 @@ export function createFungusScene(container, cfg, agentNames = []) {
   // Calibrado contra los valores reales que produce la sim (mediana ≈ 5): con un
   // umbral bajo TODAS las aristas salían bundleadas y desbordaban el buffer.
   const CORD_W = 9
+  // Donde el flanco cae a pique, el trazo quedaba como un hilo recto por el aire.
+  const CLIFF = 2.2
   // Blending ADITIVO: el micelio no es un dibujo de líneas, es materia que
   // BRILLA y se acumula. Donde muchas hifas se superponen el aditivo suma y
   // aparece el mat algodonoso blanco; donde hay pocas queda un hilo tenue. Es
@@ -681,7 +551,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
           const ca = tint(base, fa * bright), cb = tint(base, fb * bright)
           for (let s = 0, p0 = curvePt(0, lat); s < SEG; s++) {
             const p1 = curvePt(s + 1, lat)
-            netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], ca, cb)
+            if (Math.abs(p1[1] - p0[1]) < CLIFF) netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], ca, cb)
             p0 = p1
           }
         }
@@ -691,7 +561,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
         const ca = tint(base, fa * dim), cb = tint(base, fb * dim)
         for (let s = 0, p0 = curvePt(0, 0); s < SEG; s++) {
           const p1 = curvePt(s + 1, 0)
-          netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], ca, cb)
+          if (Math.abs(p1[1] - p0[1]) < CLIFF) netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], ca, cb)
           p0 = p1
         }
       }
@@ -976,6 +846,13 @@ export function createFungusScene(container, cfg, agentNames = []) {
 
   stage.setResizeHook((m) => {
     draw.uniforms.uProj.value = m.proj
+    forest.setProj(m.proj)
+    // En vertical la cámara se aleja para que el tronco entre completo.
+    const fit = portraitOrbit(ORBIT, m.w / m.h)
+    if (fit !== fitted) {
+      camera.position.sub(controls.target).multiplyScalar(fit / fitted).add(controls.target)
+      fitted = fit
+    }
     kit.setResolution(m.w * m.dpr, m.h * m.dpr)
     cages.setResolution(m.w * m.dpr, m.h * m.dpr)
   })
@@ -990,21 +867,22 @@ export function createFungusScene(container, cfg, agentNames = []) {
 
   // ─── FRUCTIFICACIÓN (clímax, spec §7): racimos de Pleurotus en el flanco ──
   // La forma vive en sim/pleurotus.js; aquí se la apoya en la corteza.
-  const FRUIT_VERTS = 8 * 240 * 3
+  const FRUIT_VERTS = 8 * 800 * 3
   const fruitPos = new Float32Array(FRUIT_VERTS * 3)
   const fruitCol = new Float32Array(FRUIT_VERTS * 3)
   const fruitGeo = new THREE.BufferGeometry()
   fruitGeo.setAttribute('position', new THREE.BufferAttribute(fruitPos, 3))
   fruitGeo.setAttribute('color', new THREE.BufferAttribute(fruitCol, 3))
   fruitGeo.setDrawRange(0, 0)
-  const fruitMesh = new THREE.Mesh(fruitGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  const fruitMesh = new THREE.Mesh(fruitGeo, forest.oyster)
   fruitMesh.frustumCulled = false
   fruitMesh.renderOrder = 4
   scene.add(fruitMesh)
-  const gillBuf = createLineBuffer(400, new THREE.LineBasicMaterial({ vertexColors: true }))
+  const gillBuf = createLineBuffer(700, new THREE.LineBasicMaterial({ vertexColors: true }))
   gillBuf.mesh.renderOrder = 5
   scene.add(gillBuf.mesh)
-  const spores = createPointCloud(220, draw.pointMaterial)
+  const SPORES = 460
+  const spores = createPointCloud(SPORES, draw.pointMaterial)
   scene.add(spores.mesh)
   const sporeState = []
   let cluster = null        // { list, origin, out, tan }
@@ -1089,7 +967,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
 
   // ─── EL HONGO QUE BRILLA: paraguas de luz sobre el lomo, y la jaula que lo
   // envuelve. El ciclo y la forma salen de sim/glowcap.js.
-  const GLOW_TRIS = cc.glowcap.count * 12 * 9
+  const GLOW_TRIS = cc.glowcap.count * (12 * 9 + 7 * 6 * 2)
   const glowPos = new Float32Array(GLOW_TRIS * 9), glowCol = new Float32Array(GLOW_TRIS * 9)
   const glowGeo = new THREE.BufferGeometry()
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3))
@@ -1105,8 +983,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
   glowMesh.renderOrder = 6
   glowLines.mesh.renderOrder = 7
   scene.add(glowMesh, glowLines.mesh)
-  const lamp = new THREE.PointLight(0x4dffa0, 0, 70, 1.4)
-  scene.add(lamp)
+  let crownLight = 0
   const motes = createPointCloud(90, draw.pointMaterial)
   scene.add(motes.mesh)
   const moteState = []
@@ -1142,6 +1019,12 @@ export function createFungusScene(container, cfg, agentNames = []) {
           for (let c = 0; c < 3; c++) glowCol[n + c] = C_GLOWCAP[c] * k
           n += 3
         }
+        for (const tri of shape.foot) for (const p of tri) {
+          glowPos[n] = x + p[0]; glowPos[n + 1] = y + p[1]; glowPos[n + 2] = z + p[2]
+          const k = 0.20 + 0.22 * (p[1] / drop / 4)
+          for (let c = 0; c < 3; c++) glowCol[n + c] = C_GLOWCAP[c] * k
+          n += 3
+        }
         shape.stem.forEach(([a, b], i) => line(a, b, 0.2 + i * 0.07, 0.27 + i * 0.07))
         for (const [a, b] of shape.ribs) line(a, b, 0.4, 0.55)
         for (const [a, b] of shape.gills) line(a, b, 0.5, 0.9)
@@ -1152,13 +1035,12 @@ export function createFungusScene(container, cfg, agentNames = []) {
       glowGeo.attributes.color.needsUpdate = true
     }
     cages.begin()
-    lamp.intensity = lead > 0 ? breath * 420 : 0
+    crownLight = lead > 0 ? breath * 1.6 : 0
     if (lead > 0) {
       const m = g.members[0]
       const top = glowcapGeometry(m, lead, openOf(lead)).tip
       crown = [spot.x * R + top[0], ground(m) + top[1], spot.z * R + top[2]]
       const [x, y, z] = crown
-      lamp.position.set(x, y + 2, z)
       const r = 13 * lead
       cages.put('ico', { x, y: y - 3 * lead, z, fx: 0, fy: 0, fz: 1, across: r, high: r, long: r, spin: clock * 0.12 },
         C_GLOWCAP, light * 0.4)
@@ -1192,11 +1074,15 @@ export function createFungusScene(container, cfg, agentNames = []) {
   function updateSporeCloud(st, windDir, step) {
     // Al esporular, cada sombrero suelta una bruma que el viento se lleva.
     const rate = st.deformed ? 14 * cc.fruiting.deformedSporeFactor : 14
-    if (st.stage === 'sporulating' && cluster && cluster.caps.length && sporeState.length < 220 && rnd() < rate * step) {
+    if (st.stage === 'sporulating' && cluster && cluster.caps.length && sporeState.length < SPORES && rnd() < rate * step) {
       sporeState.push(createSpore(cluster.caps[Math.floor(rnd() * cluster.caps.length)], rnd))
     }
+    // Los sombreros abiertos de las tropas también sueltan, de a poco y sin parar.
+    if (forest.ripe.length && sporeState.length < SPORES && rnd() < 26 * step) {
+      sporeState.push(createSpore(forest.ripe[Math.floor(rnd() * forest.ripe.length)], rnd))
+    }
     updateSpores(sporeState, step, windDir, rnd)
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < SPORES; i++) {
       const s = sporeState[i]
       if (s) {
         const f = 1 - s.age / s.ttl
@@ -1273,7 +1159,8 @@ export function createFungusScene(container, cfg, agentNames = []) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
     geo.setIndex(idx)
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+    geo.computeVertexNormals()
+    const mesh = new THREE.Mesh(geo, forest.wood)
     mesh.position.set(center[0], center[1], center[2])
     scene.add(mesh)
     return { mesh, center }
@@ -1363,12 +1250,12 @@ export function createFungusScene(container, cfg, agentNames = []) {
     // con su propia cadencia, en la simulación).
     for (const ev of barriers) addZoneMark(ev)
 
+    let day = 0.3, mist = 0.4
     if (eco) {
       // De noche el sol se apaga y manda la luz de los hongos.
-      const day = clamp01((eco.gain - 0.76) / 0.36)
+      day = clamp01((eco.gain - 0.76) / 0.36)
       foxfire = 1.3 - day * 0.45
-      sun.intensity = 1.5 + day * 1.2
-      bounce.intensity = 1.1
+      mist = clamp01(eco.fog)
     }
     drawNetwork()
     drawFront()
@@ -1400,6 +1287,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
     const st = sim.fruiting
     drawFruit(st)
     drawGlowcap(step)
+    forest.update(step, { clock, day, mist, foxfire, crown, crownLight })
     updateSporeCloud(st, eco ? eco.windDir || 0 : 0, step)
 
     // Etiqueta: solo al pasar el mouse por encima de un bicho de la fauna.

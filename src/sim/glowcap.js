@@ -82,7 +82,7 @@ const HEIGHT = 17, WIDE = 8.6, SHUT = 2.6
 
 /**
  * Geometría de un hongo.
- * @returns {{cap:number[][][], stem:number[][][], ribs:number[][][], gills:number[][][], rim:number[][], tip:number[]}}
+ * @returns {{cap:number[][][], stem:number[][][], foot:number[][][], ribs:number[][][], gills:number[][][], rim:number[][], tip:number[]}}
  */
 export function glowcapGeometry(m, grow, open) {
   const s = m.size * grow
@@ -93,6 +93,16 @@ export function glowcapGeometry(m, grow, open) {
   }
   const stem = []
   for (let i = 0; i < STEM; i++) stem.push([axis(i / STEM), axis((i + 1) / STEM)])
+  // El estípite: un tubo que se afina hacia arriba.
+  const foot = [], FEET = 6
+  const skin = (t, k) => {
+    const c = axis(t), r = (0.85 - 0.4 * t) * s, a = (k / FEET) * TAU
+    return [c[0] + Math.cos(a) * r, c[1], c[2] + Math.sin(a) * r]
+  }
+  for (let i = 0; i < STEM; i++) for (let k = 0; k < FEET; k++) {
+    const t0 = i / STEM, t1 = (i + 1) / STEM
+    foot.push([skin(t0, k), skin(t1, k), skin(t1, k + 1)], [skin(t0, k), skin(t1, k + 1), skin(t0, k + 1)])
+  }
   const top = axis(1)
   const R = lerp(SHUT, WIDE, open) * s, H = lerp(8.5, 4.6, open) * s
   const tip = [top[0], top[1] + H * 0.35, top[2]]
@@ -118,5 +128,5 @@ export function glowcapGeometry(m, grow, open) {
     const root = [top[0], tip[1] - H * 0.55, top[2]]
     gills.push([root, [lerp(top[0], edge[0], 0.93), edge[1] - 0.12 * s, lerp(top[2], edge[2], 0.93)]])
   }
-  return { cap, stem, ribs, gills, rim, tip }
+  return { cap, stem, foot, ribs, gills, rim, tip }
 }
