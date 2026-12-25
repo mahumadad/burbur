@@ -107,6 +107,59 @@ function collectNear(g, x, z) {
   return NEAR
 }
 
+// ── Ritmo de la colonia ─────────────────────────────────────────────────────
+// Un micelio no ocupa su presupuesto de golpe ni se queda ahí: el frente crece,
+// agota, se retira desde la periferia y vuelve a brotar de lo que quedó.
+//   cfg.ramp  = { seconds, floor }: el tope de puntas sube desde `floor`.
+//   cfg.cycle = { period, retreat, offset, share, keep, dieback }: cada `period`
+//     s hay `retreat` s de retirada; la colonia k va desfasada k·offset·period.
+// Sin ellos no hay tope por colonia.
+
+/** ¿La colonia está retirándose? Devuelve el avance 0..1 de la retirada, o -1. */
+export function retreatProgress(cfg, age, colony) {
+  const c = cfg.cycle
+  if (!c) return -1
+  const local = age - colony * c.offset * c.period
+  if (local < 0) return -1
+  const u = local % c.period
+  const start = c.period - c.retreat
+  return u < start ? -1 : (u - start) / c.retreat
+}
+
+function tipCap(cfg, age, colony, colonies) {
+  if (!cfg.ramp && !cfg.cycle) return Infinity
+  const ramp = cfg.ramp ? cfg.ramp.floor + (1 - cfg.ramp.floor) * Math.min(1, age / cfg.ramp.seconds) : 1
+  const share = retreatProgress(cfg, age, colony) >= 0 ? cfg.cycle.share : 1
+  return Math.max(2, Math.round((cfg.maxTips / colonies) * ramp * share))
+}
+
+/** Retirada: mueren las puntas sobrantes y las hifas de la periferia. */
+function dieBack(net, cfg, dt, rand, count, caps) {
+  const { nodes, edges, tips, origins } = net
+  const p = Math.min(1, cfg.cycle.dieback * dt)
+  const keep = {}
+  for (const colony of Object.keys(origins)) {
+    const progress = retreatProgress(cfg, net.age, +colony)
+    if (progress < 0) continue
+    const o = origins[colony]
+    let far = 0
+    for (const n of nodes) {
+      if (n.alive && n.colony === +colony) far = Math.max(far, Math.hypot(n.x - o.x, n.z - o.z))
+    }
+    keep[colony] = far * (1 - (1 - cfg.cycle.keep) * progress)
+  }
+  for (const t of tips) {
+    if (!t.alive || count[t.colony] <= caps[t.colony] || rand() >= p * 4) continue
+    t.alive = false
+    count[t.colony]--
+  }
+  for (const e of edges) {
+    if (!e.alive || keep[e.colony] === undefined) continue
+    const o = origins[e.colony], n = nodes[e.b]
+    if (Math.hypot(n.x - o.x, n.z - o.z) > keep[e.colony] && rand() < p) e.alive = false
+  }
+}
+
 /**
  * @param {object} cfg  { maxNodes, maxEdges, maxTips, stepLen, tipSpeed,
  *                         turnRate, noise, tropism, autotropism, branchRate,
@@ -165,6 +218,13 @@ export function updateNetwork(net, cfg, dt, rand = Math.random, field) {
   // las 9 celdas vecinas cubren también el autotropismo y la anastomosis.
   const FOE_R = cfg.fuseRadius * 6
   const grid = rebuildGrid(net, FOE_R)
+
+  net.age = (net.age || 0) + dt
+  const colonies = Object.keys(net.origins || {})
+  const count = {}, caps = {}
+  for (const c of colonies) { count[c] = 0; caps[c] = tipCap(cfg, net.age, +c, colonies.length) }
+  for (const t of tips) if (t.alive) count[t.colony] = (count[t.colony] || 0) + 1
+  const full = (colony) => count[colony] >= (caps[colony] ?? Infinity)
 
   for (let i = 0; i < tips.length; i++) {
     const tip = tips[i]
@@ -382,7 +442,7 @@ export function updateNetwork(net, cfg, dt, rand = Math.random, field) {
     // 7. Ramificación: nace en el NODO actual (no a mitad de camino), con
     //    ángulo desviado. La población de puntas crece — a diferencia de
     //    todos los otros módulos del repo.
-    if (rand() < cfg.branchRate * soilBranch * dt) {
+    if (rand() < cfg.branchRate * soilBranch * dt && !full(tip.colony)) {
       const ti = allocFree(tips)
       if (ti !== -1) {
         const baseNode = nodes[tip.node]
@@ -391,6 +451,7 @@ export function updateNetwork(net, cfg, dt, rand = Math.random, field) {
         child.node = tip.node; child.x = baseNode.x; child.z = baseNode.z; child.dist = 0; child.age = 0
         child.ang = tip.ang + off
         child.colony = tip.colony; child.vigor = tip.vigor; child.side = tip.side; child.alive = true
+        count[child.colony]++
       }
     }
   }
@@ -405,11 +466,14 @@ export function updateNetwork(net, cfg, dt, rand = Math.random, field) {
     let spawns = Math.floor(want)
     if (rand() < want - spawns) spawns++
     for (let s = 0; s < spawns; s++) {
-      const ti = allocFree(tips)
-      if (ti === -1) break                    // puntas al tope: ya hay de sobra
       if (grid.live.length === 0) break
       const ni = grid.live[(rand() * grid.live.length) | 0]
-      const n = nodes[ni], t = tips[ti]
+      const n = nodes[ni]
+      if (full(n.colony)) continue            // esta colonia ya gastó su presupuesto
+      const ti = allocFree(tips)
+      if (ti === -1) break                    // puntas al tope: ya hay de sobra
+      const t = tips[ti]
+      count[n.colony] = (count[n.colony] || 0) + 1
       t.node = ni; t.x = n.x; t.z = n.z; t.dist = 0; t.age = 0
       t.ang = rand() * TWO_PI
       t.colony = n.colony; t.side = n.side; t.vigor = 1; t.alive = true
@@ -438,6 +502,8 @@ export function updateNetwork(net, cfg, dt, rand = Math.random, field) {
 
     if (e.width < cfg.pruneBelow && rand() < cfg.pruneRate * dt) e.alive = false
   }
+
+  if (cfg.cycle) dieBack(net, cfg, dt, rand, count, caps)
 
   // 9. Reciclado de NODOS. Sin esto la poda liberaba aristas pero nunca nodos:
   //    el pool saturaba en ~30 s y la red quedaba congelada en extensión — viva

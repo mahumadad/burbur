@@ -4,12 +4,13 @@ import { createDraw, createPointCloud, createLineBuffer } from '../render/engine
 import { createAgentKit } from '../render/engine/agents3d.js'
 import { createTrails } from '../render/engine/trails.js'
 import { PALETTE } from '../config.js'
-import { createSubstrate, resourceAt, consume, decayClass } from '../sim/decay.js'
-import { createNetwork, updateNetwork, tipPositions } from '../sim/mycelium.js'
-import { createFruiting, updateFruiting } from '../sim/fruiting.js'
-import { createRoamers, updateRoamers } from '../sim/wander.js'
+import { resourceAt, peelProgress } from '../sim/decay.js'
+import { tipPositions } from '../sim/mycelium.js'
+import { createFungusSim } from '../sim/fungusWorld.js'
+import { createCluster, mushroomGeometry, createSpore, updateSpores } from '../sim/pleurotus.js'
 import { noise2 } from '../render/noise.js'
 import { barkCell } from '../render/bark.js'
+import { lensNDC } from '../render/lens.js'
 
 // MUNDO MICELIO — vista cenital de un tramo de tronco podrido colonizado por
 // dos hongos en guerra (spec docs/superpowers/specs/2026-08-11-diseno-mundo-micelio.md).
@@ -95,236 +96,19 @@ export function createFungusScene(container, cfg, agentNames = []) {
   draw.uniforms.uAperture.value = 0.12
 
   // ─── Sustrato: el tronco podrido + su despensa (puro, de sim/decay.js) ────
-  const sub = createSubstrate(cc.substrate, rnd)
-  const logAx = Math.cos(cc.substrate.logAngle), logAz = Math.sin(cc.substrate.logAngle)
-  const logPx = -logAz, logPz = logAx // perpendicular al eje, en el plano x-z
-  const halfLen = cc.substrate.logHalfLength
-  const logR = cc.substrate.logRadius
-
-  /** Distancia radial de (x,z) al eje del tronco, clipado a ±halfLen — el
-   * mismo cálculo (no exportado) que decay.js usa para decidir la capa. */
-  function radialToAxis(x, z) {
-    const t = Math.max(-halfLen, Math.min(halfLen, x * logAx + z * logAz))
-    const cx = logAx * t, cz = logAz * t
-    return Math.hypot(x - cx, z - cz)
-  }
-  /** Perfil de altura del tronco: un semicírculo de radio `logR` sobre la
-   * distancia radial al eje — así el borde toca el suelo y la cresta central
-   * queda arriba, sea a lo largo del cuerpo o rodeando las puntas redondeadas. */
-  function domeHeight(radial) {
-    const rr = Math.min(radial, logR)
-    return Math.sqrt(Math.max(0, logR * logR - rr * rr)) * R * LOG_HEIGHT_SCALE
-  }
-  /** Eje CURVO del tronco (arco de círculo): centerline(u) y su perpendicular.
-   * En u=0 coincide con el eje recto (logAx/logPx); al alejarse, el tangente
-   * rota `k` rad por unidad → tronco curvo tipo banana. */
-  const k = cc.substrate.logCurve || 0
-  const baseA = cc.substrate.logAngle
-  const archAmp = cc.substrate.logArch || 0
-  const buryAmp = cc.substrate.logBury || 0
-  const liftAmp = cc.substrate.logLift || 0
-  const sink = cc.substrate.logSink || 0   // fracción del radio enterrada
-  function centerX(u) { return k ? (Math.sin(baseA + k * u) - Math.sin(baseA)) / k : logAx * u }
-  function centerZ(u) { return k ? (Math.cos(baseA) - Math.cos(baseA + k * u)) / k : logAz * u }
-  /** Arco vertical del eje: el CENTRO se eleva (guata hacia arriba) y las puntas
-   * son ASIMÉTRICAS — la punta QUEBRADA (-u) se hunde bajo el suelo (-buryAmp),
-   * la punta CORTADA (+u) se LEVANTA (+liftAmp) para que su disco de anillos
-   * apoye entero sobre la tierra y se vea. En unidades de MUNDO. */
-  function centerY(u) {
-    const t = u / halfLen
-    const end = t < 0 ? -buryAmp * t * t : liftAmp * t * t
-    return (archAmp * (1 - t * t) + end) * R * LOG_HEIGHT_SCALE
-  }
-  function perpX(u) { return -Math.sin(baseA + k * u) }
-  function perpZ(u) { return Math.cos(baseA + k * u) }
-  /** El punto más cercano del eje curvo a (x,z): devuelve [u, v] (v = offset
-   * perpendicular con signo). Búsqueda numérica gruesa + refinamiento — barata
-   * y robusta, evita invertir el arco analíticamente. */
-  function worldToUV(x, z) {
-    const lo = -halfLen - logR, hi = halfLen + logR
-    let bestU = 0, bestD = Infinity
-    const N = 48
-    for (let i = 0; i <= N; i++) {
-      const u = lo + (hi - lo) * (i / N)
-      const dx = x - centerX(u), dz = z - centerZ(u)
-      const d = dx * dx + dz * dz
-      if (d < bestD) { bestD = d; bestU = u }
-    }
-    let step = (hi - lo) / N
-    for (let it = 0; it < 4; it++) {
-      step *= 0.5
-      for (const s of [-step, step]) {
-        const u = bestU + s
-        const dx = x - centerX(u), dz = z - centerZ(u)
-        const d = dx * dx + dz * dz
-        if (d < bestD) { bestD = d; bestU = u }
-      }
-    }
-    const v = (x - centerX(bestU)) * perpX(bestU) + (z - centerZ(bestU)) * perpZ(bestU)
-    return [bestU, v]
-  }
-  /** Altura de apoyo en (x,z): sobre el tronco sigue su domo; fuera, el suelo.
-   * Pasa por (u,v) del eje CURVO y usa `surfaceYUV` — la MISMA superficie que
-   * dibuja la corteza. Si no, la red se apoyaría en un tronco que ya no existe. */
-  function surfaceY(x, z, side = 1) {
-    const [u, v] = worldToUV(x, z)
-    return surfaceYUV(u, v, side)
-  }
-  /** Altura por la que CAMINA la red sobre el tronco — no es la superficie
-   * geométrica, es la superficie DESPLEGADA: la que recorre una hifa que baja
-   * pegada a la corteza desde el lomo hasta la tierra.
-   *
-   * La diferencia importa. El tronco es un cilindro hundido: en planta, su
-   * borde es el ECUADOR, y ahí la superficie real está a ~15 unidades de altura
-   * mientras que un milímetro más afuera ya es suelo. Con la superficie cruda
-   * ese acantilado hace que la hifa que cruza el canto se dibuje como una recta
-   * cayendo por el aire — el micelio "se caía del árbol". Desplegando la sección
-   * (el radio en planta se reparte sobre el ARCO del tubo, del lomo al punto
-   * donde toca tierra) la altura baja de forma continua hasta 0 justo en el
-   * borde, y el mismo trazo se lee bordeando el flanco. */
-  function drapeYUV(u, v, side) {
-    if (u > halfLen) return 0
-    const uc = Math.max(-halfLen, u)
-    const rad = Math.hypot(u - uc, v)
-    const lr = logRAt(uc)
-    if (rad >= lr) return 0                       // tierra
-    const A = lr * (1 - sink) * R * LOG_HEIGHT_SCALE + centerY(u)  // eje sobre el suelo
-    const RR = lr * R * LOG_HEIGHT_SCALE
-    const t = rad / lr
-    // La sección circular REAL, sin trucos: el lomo baja del domo al ecuador, y
-    // la panza sube del punto más bajo al mismo ecuador. Las dos caras valen lo
-    // mismo en el canto (t=1), así que envolver por el flanco es continuo.
-    // Antes esto forzaba un descenso hasta el suelo en la franja exterior: eso
-    // era una PARED de ~22 unidades en 2 de ancho, y la hifa que la cruzaba se
-    // leía como un hilo colgando. Ya no hay que cruzarla: `soilContactXZ` sólo
-    // deja pasar a la tierra donde el tronco la toca de verdad.
-    const dome = RR * Math.sqrt(Math.max(0, 1 - t * t))
-    // Donde la panza queda enterrada, lo que hay ahí es suelo.
-    return Math.max(0, side < 0 ? A - dome : A + dome)
-  }
-
-  // ─── MAPA DE ALTURAS (LUT). Evaluar el drape muchas veces por arista exige
-  // `worldToUV`, que es una búsqueda numérica (≈57 distancias por llamada) y no
-  // se puede pagar por muestra. Se precalcula una grilla —una capa para el LOMO
-  // y otra para la PANZA— y se muestrea bilineal.
-  const HN = 192, HSPAN = 1.08
-  const hTop = new Float32Array(HN * HN)
-  const hBot = new Float32Array(HN * HN)
-  for (let j = 0; j < HN; j++) {
-    const z = -HSPAN + (2 * HSPAN) * (j / (HN - 1))
-    for (let i = 0; i < HN; i++) {
-      const x = -HSPAN + (2 * HSPAN) * (i / (HN - 1))
-      const [u, v] = worldToUV(x, z)
-      hTop[j * HN + i] = drapeYUV(u, v, 1)
-      hBot[j * HN + i] = drapeYUV(u, v, -1)
-    }
-  }
-  function sampleH(x, z, side) {
-    const g = side < 0 ? hBot : hTop
-    const fx = ((x + HSPAN) / (2 * HSPAN)) * (HN - 1)
-    const fz = ((z + HSPAN) / (2 * HSPAN)) * (HN - 1)
-    if (!(fx >= 0 && fz >= 0 && fx <= HN - 1 && fz <= HN - 1)) return 0
-    const i0 = Math.floor(fx), j0 = Math.floor(fz)
-    const i1 = Math.min(HN - 1, i0 + 1), j1 = Math.min(HN - 1, j0 + 1)
-    const tx = fx - i0, tz = fz - j0
-    const a = g[j0 * HN + i0], b = g[j0 * HN + i1]
-    const c = g[j1 * HN + i0], d = g[j1 * HN + i1]
-    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz
-  }
-  /** Altura a la que se dibuja un nodo o punta de la red: pegada a la cara del
-   * tronco que le toca (lomo o panza) y nunca bajo tierra. Donde la panza está
-   * enterrada la altura de apoyo es 0 y la hifa queda a ras del suelo — que es
-   * exactamente donde está: comiéndose el tronco por abajo, contra la tierra. */
-  function netY(x, z, side) {
-    const s = sampleH(x, z, side || 1)
-    return s <= 0.01 ? 0.9 : Math.max(0.4, s + 1.3 * (side || 1))
-  }
+  // Todo lo que PASA (red, consumo, caza, fructificación) lo decide la
+  // simulación pura; aquí solo se dibuja.
+  const sim = createFungusSim(cfg, { names: agentNames, rand: rnd })
+  const sub = sim.sub
+  // La forma del tronco vive en sim/logShape.js: la misma que usa la simulación.
+  const {
+    logAx, logAz, logPx, logPz, halfLen, logR, sink,
+    centerX, centerZ, centerY, perpX, perpZ, worldToUV, uvToWorld,
+    logRAt, insideLog, surfaceYUV, surfaceY, netY,
+  } = sim.shape
   function edgeFade(x, z) {
     const rr = Math.hypot(x, z)
     return clamp01(1 - (rr - EDGE_FADE_START) / (EDGE_FADE_END - EDGE_FADE_START))
-  }
-
-  // Un tronco real no es una cápsula lisa: se AHÚSA (una punta más gruesa que la
-  // otra) y tiene bultos, nudos y corteza irregular. `logRAt` da el radio local
-  // a lo largo del eje; `bump` el relieve de la corteza.
-  function logRAt(u) {
-    const s = (u / halfLen) * 0.5 + 0.5           // 0 en un extremo, 1 en el otro
-    const taper = 1 - s * 0.35                     // se adelgaza hacia +eje
-    const knot = 0.08 * noise2(u * 3.1, 1.7)       // nudos/engrosamientos
-    return logR * Math.max(0.4, taper + knot)
-  }
-  /** Silueta IRREGULAR: el borde no es una cápsula perfecta — se muerde con
-   * ruido, como el contorno comido de un tronco podrido de verdad. */
-  function logEdgeAt(u, side) {
-    return logRAt(u) * (0.82 + 0.3 * noise2(u * 4.7 + (side > 0 ? 31 : 61), side * 2.3))
-  }
-  /** ¿(u,v) cae dentro del tronco, con su borde irregular? La punta +u está
-   * CORTADA (cara plana: más allá de halfLen no hay tronco) y la -u QUEBRADA,
-   * que se redondea al hundirse. */
-  function insideLog(u, v) {
-    if (u > halfLen) return false
-    if (u < -halfLen) return Math.hypot(u + halfLen, v) <= logRAt(-halfLen)
-    return Math.abs(v) <= logEdgeAt(u, Math.sign(v) || 1)
-  }
-  function bump(u, v) {
-    // Relieve SUTIL: antes era enorme (±4 unidades) y la superficie se plegaba
-    // sobre sí misma, dejando huecos negros vistos en ángulo. Ahora es un
-    // rugoso leve de corteza, no montañas.
-    return (noise2(u * 2.3 + 5, v * 4.1) - 0.5) * logR * 0.09 * R * LOG_HEIGHT_SCALE
-  }
-  // Altura de apoyo sobre el tronco en (u, v) para el lado `side`: +1 = LOMO
-  // (mitad de arriba), -1 = PANZA (mitad de abajo). El tronco es un cilindro
-  // completo hundido en el suelo, así que la panza solo asoma donde el arco lo
-  // despega de la tierra; donde está enterrada, lo que hay es suelo.
-  //
-  // FUERA de la huella del tronco devuelve SUELO. Antes devolvía la altura del
-  // EJE para cualquier punto fuera del radio, así que todo el terreno alrededor
-  // quedaba levantado ~15 unidades siguiendo el arco: la red entera flotaba en
-  // el aire con la forma del eje del tronco.
-  function surfaceYUV(u, v, side = 1) {
-    if (u > halfLen) return 0            // más allá de la cara CORTADA es suelo
-    const uc = Math.max(-halfLen, u)
-    const overEnd = u - uc               // solo la punta quebrada se redondea
-    const rad = Math.hypot(overEnd, v)
-    const lr = logRAt(uc)
-    if (rad >= lr) return 0              // fuera de la huella: suelo
-    const axisY = lr * (1 - sink) * R * LOG_HEIGHT_SCALE   // hundido en el suelo
-    const half = Math.sqrt(lr * lr - rad * rad) * R * LOG_HEIGHT_SCALE
-    return Math.max(0, axisY + centerY(u) + side * (half + bump(u, v)))
-  }
-  function uvToWorld(u, v) {
-    return [centerX(u) + perpX(u) * v, centerZ(u) + perpZ(u) * v]
-  }
-  /** ¿(x,z) cae sobre el tronco? Es lo que le dice a la red dónde termina la
-   * madera y empieza la tierra. */
-  function onLogXZ(x, z) {
-    const [u, v] = worldToUV(x, z)
-    return insideLog(u, v)
-  }
-  /** ¿El tronco TOCA la tierra a la altura de (x,z)? El tronco es un cilindro
-   * apoyado: sólo donde su panza llega a y=0 hay contacto, y sólo ahí una hifa
-   * puede pasar de la madera al suelo. En el resto el flanco es una pared y la
-   * hifa no baja: sigue bordeando el tronco por abajo hasta encontrar contacto.
-   * (Con el arco actual el centro NO toca; el contacto está hacia las puntas.) */
-  function soilContactXZ(x, z) {
-    const [u] = worldToUV(x, z)
-    const uc = Math.max(-halfLen, Math.min(halfLen, u))
-    const lr = logRAt(uc)
-    const axisAbove = lr * (1 - sink) * R * LOG_HEIGHT_SCALE + centerY(u)
-    return axisAbove <= lr * R * LOG_HEIGHT_SCALE
-  }
-  /** Dirección (en planta) hacia el CANTO más cercano del tronco: el versor
-   * perpendicular al eje, con el signo del lado en que está (x,z). La sim la usa
-   * como "gravedad de flanco" para que la hifa baje colonizando el costado en vez
-   * de quedarse en la cresta. Devuelve null fuera del tronco y TAMBIÉN donde el
-   * tronco toca el suelo: ahí el canto es la salida a la tierra, así que empujar
-   * hacia él sólo aceleraría la fuga al suelo y adelgazaría el tronco (medido).
-   * Sólo actúa en el MEDIO del tronco, donde el canto lleva a la panza. */
-  function flankDirXZ(x, z) {
-    const [u, v] = worldToUV(x, z)
-    if (!insideLog(u, v) || soilContactXZ(x, z)) return null
-    const s = v >= 0 ? 1 : -1
-    return [perpX(u) * s, perpZ(u) * s]
   }
 
   // ─── CORTEZA DE PLACAS. La corteza de un tronco viejo no son surcos
@@ -801,29 +585,10 @@ export function createFungusScene(container, cfg, agentNames = []) {
   // los dos frentes se interpenetraban hasta leerse como una sola mancha). Van por
   // `uvToWorld` (el eje CURVO): con el eje recto caían fuera del tronco en las
   // puntas. `v` chico las mantiene sobre la cresta, visibles desde la cámara.
-  const [s0x, s0z] = uvToWorld(-0.33, logR * 0.20)   // colonia 0 → hacia la punta quebrada
-  const [s1x, s1z] = uvToWorld(0.30, -logR * 0.20)   // colonia 1 → hacia la cara cortada
-  const seed0 = { x: s0x, z: s0z, colony: 0 }
-  const seed1 = { x: s1x, z: s1z, colony: 1 }
-  const net = createNetwork(cc.mycelium, [seed0, seed1], rnd)
+  const net = sim.net
   // El centro de cada colonia (su punto de inoculación): la dirección RADIAL
   // hacia afuera desde ahí es la que da el rosetón plumoso de una placa real.
-  const COLONY_SEED = [seed0, seed1]
-  // Pre-crecer: el mundo abre con un tronco YA colonizado, no con dos puntas
-  // solas que tardarían un minuto en leerse. Se corre la simulación real con un
-  // field de humedad plena antes del primer frame (~la mitad del presupuesto).
-  {
-    const warmField = {
-      resourceAt: (x, z) => Math.min(1, resourceAt(sub, x, z).carbon),
-      moisture: 0.9, onLog: onLogXZ, canLeave: soilContactXZ, flankDir: flankDirXZ,
-    }
-    // Solo un arranque: el mundo abre con la colonia recién prendida y se la ve
-    // TOMARSE el tronco en vivo, que es la gracia. (Con un pre-crecido largo
-    // aparecía todo hecho y no se veía crecer nada.)
-    // Arranca con POCO: apenas un puñado de hifas prendidas, para VER cómo la
-    // colonia se agranda de a poco sobre el tronco (antes abría casi hecha).
-    for (let i = 0; i < 120; i++) updateNetwork(net, cc.mycelium, 1 / 30, rnd, warmField)
-  }
+  const COLONY_SEED = sim.seeds
 
   // Dos registros visuales del micelio (spec §10). La red se dibuja con capacidad
   // para bundlear los cordones (una arista gruesa = varias líneas paralelas), y
@@ -906,19 +671,21 @@ export function createFungusScene(container, cfg, agentNames = []) {
         const bright = Math.min(1, 0.7 + e.width * 5) * band
         const off = Math.min(1.6, 0.5 + e.width * 8)
         for (const lat of [-off, 0, off]) {
-          for (let s = 0; s < SEG; s++) {
-            const p0 = curvePt(s, lat), p1 = curvePt(s + 1, lat)
-            netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2],
-              tint(base, fa * bright), tint(base, fb * bright))
+          const ca = tint(base, fa * bright), cb = tint(base, fb * bright)
+          for (let s = 0, p0 = curvePt(0, lat); s < SEG; s++) {
+            const p1 = curvePt(s + 1, lat)
+            netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], ca, cb)
+            p0 = p1
           }
         }
       } else {
         // MALLA FINA: la trama difusa entre cordones, tenue y también curva.
         const dim = (0.4 + e.width * 6) * band
-        for (let s = 0; s < SEG; s++) {
-          const p0 = curvePt(s, 0), p1 = curvePt(s + 1, 0)
-          netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2],
-            tint(base, fa * dim), tint(base, fb * dim))
+        const ca = tint(base, fa * dim), cb = tint(base, fb * dim)
+        for (let s = 0, p0 = curvePt(0, 0); s < SEG; s++) {
+          const p1 = curvePt(s + 1, 0)
+          netBuf.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], ca, cb)
+          p0 = p1
         }
       }
     }
@@ -1196,7 +963,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
     scene.add(group)
     faunaAgents.push({ group })
   }
-  const roamers = createRoamers(cfg.wander, cc.fauna, rnd)
+  const roamers = sim.roamers
   const trails = createTrails(scene, cc.fauna, FAUNA_COLORS, rc, draw.pointMaterial)
   const worldPos = new Float32Array(cc.fauna * 3)
 
@@ -1212,82 +979,113 @@ export function createFungusScene(container, cfg, agentNames = []) {
   let _lx = 0, _ly = 0
   let ptrX = null, ptrY = null
   function setPointer(x, y) { ptrX = x; ptrY = y }
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      const rn = Math.hypot(sx, sy) / 0.7071
-      const f = (1 - _fk) + _fk * rn * rn
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
 
-  // ─── FRUCTIFICACIÓN (clímax, spec §7): se gana cazando nitrógeno ──────────
-  const fruiting = createFruiting(cc.fruiting)
-  let nitrogen = 0             // reservas acumuladas de cazar nematodos
-  let lastStage = 'dormant'
-  // Ancla de los cuerpos fructíferos: salen del FLANCO del tronco (no del suelo),
-  // que es como crece Pleurotus. Se fija un punto en el costado por ciclo.
-  const fruitU = halfLen * (rnd() * 1.2 - 0.6)
-  const fruitSide = rnd() < 0.5 ? 1 : -1
-  const fruitMat = new THREE.LineBasicMaterial({
-    vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-  })
-  const fruitBuf = createLineBuffer(120, fruitMat)
-  scene.add(fruitBuf.mesh)
+  // ─── FRUCTIFICACIÓN (clímax, spec §7): racimos de Pleurotus en el flanco ──
+  // La forma vive en sim/pleurotus.js; aquí se la apoya en la corteza.
+  const FRUIT_VERTS = 8 * 240 * 3
+  const fruitPos = new Float32Array(FRUIT_VERTS * 3)
+  const fruitCol = new Float32Array(FRUIT_VERTS * 3)
+  const fruitGeo = new THREE.BufferGeometry()
+  fruitGeo.setAttribute('position', new THREE.BufferAttribute(fruitPos, 3))
+  fruitGeo.setAttribute('color', new THREE.BufferAttribute(fruitCol, 3))
+  fruitGeo.setDrawRange(0, 0)
+  const fruitMesh = new THREE.Mesh(fruitGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  fruitMesh.frustumCulled = false
+  fruitMesh.renderOrder = 4
+  scene.add(fruitMesh)
+  const gillBuf = createLineBuffer(400, new THREE.LineBasicMaterial({ vertexColors: true }))
+  gillBuf.mesh.renderOrder = 5
+  scene.add(gillBuf.mesh)
   const spores = createPointCloud(220, draw.pointMaterial)
   scene.add(spores.mesh)
-  const sporeState = []          // {x,y,z,vy,age,ttl}
-  // Qué slots de la fauna son NEMATODOS (la presa que da nitrógeno).
-  const isNematode = agentNames.map((n) => n === 'nematodo')
+  const sporeState = []
+  let cluster = null        // { list, origin, out, tan }
+  let fruitKey = ''
 
-  // Densidad de la red por celda gruesa: para saber si un nematodo pasa SOBRE
-  // el micelio (sin recorrer todas las aristas por bicho y frame).
-  function mycelialAt(x, z) {
-    let c = 0
-    for (const t of net.tips) { if (t.alive && Math.abs(t.x - x) < 0.08 && Math.abs(t.z - z) < 0.08) c++ }
-    return c
+  /** Elige dónde brota el racimo: un punto del flanco que mire a la cámara. */
+  function placeCluster() {
+    const u = halfLen * (rnd() * 1.2 - 0.6)
+    const nx = perpX(u), nz = perpZ(u)
+    const side = nx * camera.position.x + nz * camera.position.z >= 0 ? 1 : -1
+    const v = side * logRAt(u) * 0.84
+    const [x, z] = uvToWorld(u, v)
+    const m = Math.hypot(nx, nz) || 1
+    const out = [(side * nx) / m, 0, (side * nz) / m]
+    cluster = {
+      list: createCluster(rnd), out, tan: [-out[2], 0, out[0]],
+      origin: [x * R, surfaceYUV(u, v), z * R], caps: [],
+    }
+  }
+  /** Del marco local del hongo (x = hacia afuera) al mundo. */
+  function toWorld(p, at) {
+    const { origin: o, out, tan } = cluster
+    const lx = p[0] + at[0], ly = p[1] + at[1], lz = p[2] + at[2]
+    return [o[0] + out[0] * lx + tan[0] * lz, o[1] + ly, o[2] + out[2] * lx + tan[2] * lz]
   }
 
-  // Dibuja los cuerpos fructíferos: repisas escalonadas que crecen con la etapa
-  // (o astas deformes si `deformed`). Sobre el flanco del tronco.
   function drawFruit(st) {
-    fruitBuf.begin()
-    if (st.stage === 'dormant') { fruitBuf.commit(); return }
-    const [fx, fz] = uvToWorld(fruitU, fruitSide * logRAt(fruitU) * 0.95)
-    const base = surfaceYUV(fruitU, fruitSide * logRAt(fruitU) * 0.95)
-    const grow = st.stage === 'primordia' ? st.progress * 0.4
-      : st.stage === 'expanding' ? 0.4 + st.progress * 0.6
-      : st.stage === 'senescent' ? 1 - st.progress * 0.5 : 1
-    const shelves = st.deformed ? 3 : 6
-    const col = st.deformed ? [0.5, 0.42, 0.3] : [1.0, 0.9, 0.7]
-    const nx = fruitSide * logPx, nz = fruitSide * logPz
-    for (let s = 0; s < shelves; s++) {
-      const up = (s + 1) / shelves * grow * 7
-      const out = st.deformed ? grow * 5 : (2 + s * 0.6) * grow   // asta larga vs repisa ancha
-      const ex = fx * R + nx * out, ez = fz * R + nz * out
-      fruitBuf.push(fx * R, base + up * 0.4, fz * R, ex, base + up, ez, col, col)
-      if (!st.deformed) { // borde de la repisa
-        const w = out * 0.7
-        fruitBuf.push(ex - logAx * w, base + up, ez - logAz * w, ex + logAx * w, base + up, ez + logAz * w, col, col)
+    if (st.stage === 'dormant') {
+      if (fruitKey !== '') { fruitGeo.setDrawRange(0, 0); gillBuf.begin(); gillBuf.commit(); fruitKey = '' }
+      cluster = null
+      return
+    }
+    if (!cluster) placeCluster()
+    const grow = st.stage === 'primordia' ? st.progress * 0.38
+      : st.stage === 'expanding' ? 0.38 + st.progress * 0.62 : 1
+    const wilt = st.stage === 'senescent' ? st.progress : 0
+    // Solo se rehace cuando cambia algo que se vea.
+    const key = `${Math.round(grow * 60)}|${Math.round(wilt * 30)}|${st.deformed}`
+    if (key === fruitKey) return
+    fruitKey = key
+    const cream = st.deformed ? [0.72, 0.6, 0.42] : [0.93, 0.85, 0.68]
+    const gray = st.deformed ? cream : [0.62, 0.6, 0.62]
+    const fade = 1 - wilt * 0.65
+    let n = 0
+    const tri = (t, at, base) => {
+      for (const p of t.p) {
+        if (n >= FRUIT_VERTS) return
+        const w = toWorld(p, at)
+        w[1] -= wilt * wilt * Math.hypot(p[0], p[2]) * 0.6      // el borde se cae al pasarse
+        fruitPos.set(w, n * 3)
+        const k = t.shade * fade
+        fruitCol[n * 3] = base[0] * k; fruitCol[n * 3 + 1] = base[1] * k; fruitCol[n * 3 + 2] = base[2] * k
+        n++
       }
     }
-    fruitBuf.commit()
+    gillBuf.begin()
+    cluster.caps.length = 0
+    for (const m of cluster.list) {
+      const g = mushroomGeometry(m, grow, st.deformed)
+      for (const t of g.stem) tri(t, m.at, cream)
+      for (const t of g.top) tri(t, m.at, gray)
+      for (const t of g.under) tri(t, m.at, cream)
+      for (const [a, b] of g.gills) {
+        const wa = toWorld(a, m.at), wb = toWorld(b, m.at)
+        wa[1] -= wilt * wilt * Math.hypot(a[0], a[2]) * 0.6
+        wb[1] -= wilt * wilt * Math.hypot(b[0], b[2]) * 0.6
+        const c = [cream[0] * 0.95 * fade, cream[1] * 0.9 * fade, cream[2] * 0.8 * fade]
+        gillBuf.push(wa[0], wa[1], wa[2], wb[0], wb[1], wb[2], c, c)
+      }
+      for (let i = 1; i < g.margin.length; i++) {
+        const a = toWorld(g.margin[i - 1], m.at), b = toWorld(g.margin[i], m.at)
+        const c = [cream[0] * fade, cream[1] * fade, cream[2] * fade]
+        gillBuf.push(a[0], a[1], a[2], b[0], b[1], b[2], c, c)
+      }
+      if (g.capRadius > 1) cluster.caps.push(toWorld(g.stemTop, m.at))
+    }
+    gillBuf.commit()
+    fruitGeo.setDrawRange(0, n)
+    fruitGeo.attributes.position.needsUpdate = true
+    fruitGeo.attributes.color.needsUpdate = true
   }
 
-  function updateSpores(st, step) {
-    // Durante la esporulación cae una bruma blanca desde el sombrero.
-    if (st.stage === 'sporulating' && sporeState.length < 220 && rnd() < 12 * step) {
-      const [fx, fz] = uvToWorld(fruitU, fruitSide * logRAt(fruitU) * 0.95)
-      const base = surfaceYUV(fruitU, fruitSide * logRAt(fruitU) * 0.95) + 6
-      sporeState.push({ x: fx * R + (rnd() - 0.5) * 6, y: base, z: fz * R + (rnd() - 0.5) * 6,
-        vy: -3 - rnd() * 3, age: 0, ttl: 3 + rnd() * 3 })
+  function updateSporeCloud(st, windDir, step) {
+    // Al esporular, cada sombrero suelta una bruma que el viento se lleva.
+    const rate = st.deformed ? 14 * cc.fruiting.deformedSporeFactor : 14
+    if (st.stage === 'sporulating' && cluster && cluster.caps.length && sporeState.length < 220 && rnd() < rate * step) {
+      sporeState.push(createSpore(cluster.caps[Math.floor(rnd() * cluster.caps.length)], rnd))
     }
-    for (let i = sporeState.length - 1; i >= 0; i--) {
-      const s = sporeState[i]; s.age += step; s.y += s.vy * step; s.x += (rnd() - 0.5) * step * 4
-      if (s.age > s.ttl || s.y < 0) sporeState.splice(i, 1)
-    }
+    updateSpores(sporeState, step, windDir, rnd)
     for (let i = 0; i < 220; i++) {
       const s = sporeState[i]
       if (s) {
@@ -1300,58 +1098,161 @@ export function createFungusScene(container, cfg, agentNames = []) {
     spores.commit()
   }
 
+  // ─── LA PRESA: nematodos que reptan por el tronco, y el lazo que los atrapa ─
+  const wormMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false })
+  const wormBuf = createLineBuffer(cc.worms.count * 8 + 16 * 22, wormMat)
+  wormBuf.mesh.renderOrder = 6
+  scene.add(wormBuf.mesh)
+  const C_WORM = [1.0, 0.62, 0.55]
+  const C_SNARE = [1.0, 0.96, 0.85]
+  /** Un gusanito sinuoso de centro (x,z) y rumbo `ang`. */
+  function pushWorm(x, z, ang, wiggle, col) {
+    const y = netY(x, z, 1) + 0.9
+    const dx = Math.cos(ang), dz = Math.sin(ang)
+    let prev = null
+    for (let i = 0; i <= 7; i++) {
+      const along = (i / 7 - 0.5) * 4.2
+      const side = Math.sin(i * 1.3 + wiggle) * 0.5
+      const p = [x * R + dx * along - dz * side, y, z * R + dz * along + dx * side]
+      if (prev) wormBuf.push(prev[0], prev[1], prev[2], p[0], p[1], p[2], col, col)
+      prev = p
+    }
+  }
+  function drawPrey() {
+    wormBuf.begin()
+    for (let i = 0; i < sim.worms.length; i++) {
+      const w = sim.worms[i]
+      if (w.state === 'free') pushWorm(w.x, w.z, w.ang, clock * 6 + i, C_WORM)
+    }
+    for (const c of sim.catches) {
+      const k = c.age / cc.worms.strugglesFor          // 0 → 1: el lazo se cierra
+      pushWorm(c.x, c.z, c.ang + Math.sin(c.age * 9) * 0.8 * (1 - k), c.age * 14, tint(C_WORM, 1 - k * 0.6))
+      const y = netY(c.x, c.z, 1) + 1
+      const rr = 3.2 - 2 * Math.min(1, k * 2)
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2, b = ((i + 1) / 16) * Math.PI * 2
+        wormBuf.push(c.x * R + Math.cos(a) * rr, y, c.z * R + Math.sin(a) * rr,
+          c.x * R + Math.cos(b) * rr, y, c.z * R + Math.sin(b) * rr, C_SNARE, C_SNARE)
+      }
+    }
+    wormBuf.commit()
+  }
+
+  // ─── EL TRONCO SE PUDRE: placas de corteza que se desprenden y grietas ────
+  // El avance sale de `sub.barkPeel` (sim/decay.js), que sigue a la clase.
+  /** Malla plana de 3×3 nodos apoyada en el lomo, con coordenadas locales. */
+  function bitOfLog(u, v, hu, hv, lift, color) {
+    const [cx, cz] = uvToWorld(u, v)
+    const center = [cx * R, surfaceYUV(u, v) + lift, cz * R]
+    const pos = [], col = [], idx = []
+    for (let j = 0; j < 3; j++) {
+      for (let i = 0; i < 3; i++) {
+        const uu = u + (i - 1) * hu + (rnd() - 0.5) * hu * 0.5
+        const vv = v + (j - 1) * hv + (rnd() - 0.5) * hv * 0.5
+        const [x, z] = uvToWorld(uu, vv)
+        pos.push(x * R - center[0], surfaceYUV(uu, vv) + lift - center[1], z * R - center[2])
+        const k = 0.7 + rnd() * 0.5
+        col.push(color[0] * k, color[1] * k, color[2] * k)
+        if (i < 2 && j < 2) {
+          const a = j * 3 + i
+          idx.push(a, a + 1, a + 4, a, a + 4, a + 3)
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    geo.setIndex(idx)
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+    mesh.position.set(center[0], center[1], center[2])
+    scene.add(mesh)
+    return { mesh, center }
+  }
+  const plates = []
+  for (let a = 0; a < 200 && plates.length < 26; a++) {
+    const u = (rnd() * 1.8 - 0.9) * halfLen
+    const v = (rnd() * 1.6 - 0.8) * logRAt(u)
+    if (!insideLog(u, v)) continue
+    const hu = 0.025 + rnd() * 0.03, hv = 0.015 + rnd() * 0.02
+    const wood = bitOfLog(u, v, hu * 0.85, hv * 0.85, 0.35, tint(C_SAPWOOD, 0.75))
+    wood.mesh.visible = false
+    const bark = bitOfLog(u, v, hu, hv, 0.7, tint(C_BARK, 0.85))
+    const side = v >= 0 ? 1 : -1
+    const out = logRAt(u) * (1.05 + rnd() * 0.25) * side - v
+    const [gx, gz] = uvToWorld(u, v + out)
+    plates.push({
+      wood: wood.mesh, bark: bark.mesh, from: bark.center, to: [gx * R, 0.8, gz * R],
+      at: 0.03 + rnd() * 0.68,
+      axis: new THREE.Vector3(logAx, 0, logAz), turn: side * (1.3 + rnd() * 0.7), shown: -1,
+    })
+  }
+  const cracks = []
+  for (let c = 0; c < 7; c++) {
+    const u0 = (-0.85 + (c / 6) * 1.7 + (rnd() - 0.5) * 0.12) * halfLen
+    const STEPS = 14
+    const line = []
+    for (let i = 0; i <= STEPS; i++) {
+      const u = u0 + (rnd() - 0.5) * 0.04
+      line.push([u, ((i / STEPS) * 2 - 1) * logRAt(u0) * 0.92])
+    }
+    const geo = new THREE.BufferGeometry()
+    const pos = new Float32Array((STEPS + 1) * 2 * 3)
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    const idx = []
+    for (let i = 0; i < STEPS; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2)
+    geo.setIndex(idx)
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x050302, side: THREE.DoubleSide }))
+    mesh.frustumCulled = false
+    mesh.visible = false
+    scene.add(mesh)
+    cracks.push({ line, geo, pos, mesh, at: 0.16 + rnd() * 0.4, shown: 0 })
+  }
+  function drawRot() {
+    const peel = sub.barkPeel
+    for (const pl of plates) {
+      const k = peelProgress(peel, pl.at)
+      if (k === pl.shown) continue
+      pl.shown = k
+      pl.wood.visible = k > 0
+      const lift = Math.sin(Math.min(1, k * 2) * Math.PI * 0.5) * 2.5 * (1 - k)
+      pl.bark.position.set(
+        pl.from[0] + (pl.to[0] - pl.from[0]) * k * k,
+        pl.from[1] + (pl.to[1] - pl.from[1]) * k * k + lift,
+        pl.from[2] + (pl.to[2] - pl.from[2]) * k * k,
+      )
+      pl.bark.quaternion.setFromAxisAngle(pl.axis, pl.turn * k)
+    }
+    for (const cr of cracks) {
+      const k = peelProgress(peel, cr.at, 0.3)
+      if (Math.abs(k - cr.shown) < 0.02 && !(k === 1 && cr.shown !== 1)) continue
+      cr.shown = k
+      cr.mesh.visible = k > 0
+      const half = (0.15 + 1.3 * k) / R
+      for (let i = 0; i < cr.line.length; i++) {
+        const [u, v] = cr.line[i]
+        const taper = Math.sin((i / (cr.line.length - 1)) * Math.PI)   // cerrada en las puntas
+        for (const side of [-1, 1]) {
+          const uu = u + side * half * taper
+          const [x, z] = uvToWorld(uu, v)
+          cr.pos.set([x * R, surfaceYUV(uu, v) + 0.9, z * R], (i * 2 + (side > 0 ? 1 : 0)) * 3)
+        }
+      }
+      cr.geo.attributes.position.needsUpdate = true
+    }
+  }
+
   let clock = 0
-  let demarcCooldown = 0        // s hasta poder narrar otra vez la demarcación
-  const DEMARC_EVERY = 22       // cadencia mínima de la línea de demarcación
 
   function update(swarm, dt, eco) {
     const step = dt || 0.016
     clock += step
     draw.uniforms.uT.value = clock
 
-    // Humedad derivada del clima (spec §9): mojado + niebla = crece; seco se
-    // frena. El "día" adicional aporta la actividad (crece de noche/al alba).
-    const moisture = eco ? clamp01(eco.fog * 0.6 + eco.rain * 0.6) : 0.5
-    const activity = eco ? eco.activity : 0.6
-    // Nunca del todo cero: hasta en la siesta seca hay un goteo mínimo de
-    // crecimiento — lo que se detiene es el ritmo, no la vida.
-    const growthMul = Math.max(0.08, moisture * 0.6 + activity * 0.4)
+    const { events, barriers } = sim.step(step, eco)
+    // La marca de la zone line se pinta con cada barrera (el registro la narra
+    // con su propia cadencia, en la simulación).
+    for (const ev of barriers) addZoneMark(ev)
 
-    const field = {
-      resourceAt: (x, z) => Math.min(1, resourceAt(sub, x, z).carbon),
-      moisture, onLog: onLogXZ, canLeave: soilContactXZ, flankDir: flankDirXZ,
-    }
-    const events = []
-    const netEvents = updateNetwork(net, cc.mycelium, step * growthMul, rnd, field)
-    // Demarcación: dos colonias se tocan y NO se fusionan → zone line (spec §5).
-    // El frente trabado dispara barreras SIN PARAR (decenas por segundo), así
-    // que la marca visual se pinta con cada una, pero el REGISTRO se narra a lo
-    // sumo cada `DEMARC_EVERY` segundos — si no, la misma línea inunda el log en
-    // un loop. Es un estado que dura, no una noticia nueva por frame.
-    demarcCooldown -= step
-    let sawBarrier = false
-    for (const ev of netEvents) {
-      if (ev.type !== 'barrier') continue
-      addZoneMark(ev)
-      sawBarrier = true
-    }
-    if (sawBarrier && demarcCooldown <= 0) {
-      demarcCooldown = DEMARC_EVERY
-      events.push({ type: 'conflict', agent: 'Pleurotus', agentType: 'colony', kind: 'demarcation' })
-    }
-
-    // El micelio COME donde tiene puntas: eso agota el sustrato localmente, y
-    // el agotamiento es lo que hace que el cordón deje de recibir flujo, se
-    // atrofie y se pode — así la red ABANDONA lo exprimido y sigue avanzando.
-    // Sin este consumo el recurso era infinito, nada se podaba nunca y la red
-    // quedaba congelada al saturar. Es además la premisa del mundo: el terreno
-    // es la comida y se acaba.
-    for (const t of net.tips) {
-      if (t.alive) {
-        const got = consume(sub, t.x, t.z, cc.eatRate * step * growthMul)
-        nitrogen += got.nitrogen   // los cadáveres del sustrato también dan N
-      }
-    }
     drawNetwork()
     drawFront()
     drawSoilDepth()
@@ -1359,9 +1260,10 @@ export function createFungusScene(container, cfg, agentNames = []) {
     drawFace()
     drawZone()
     drawTips()
+    drawPrey()
+    drawRot()
 
     // ─── Fauna del suelo: deambula libre, contenida en el disco ───────────
-    updateRoamers(roamers, cfg.wander, step, rnd, clock)
     for (let i = 0; i < cc.fauna; i++) {
       const r = roamers[i]
       const x = r.x * R, z = r.z * R
@@ -1374,39 +1276,13 @@ export function createFungusScene(container, cfg, agentNames = []) {
       const sp = Math.hypot(r.vx, r.vz)
       if (sp > 1e-4) faunaAgents[i].group.rotation.y = Math.atan2(r.vx * R, r.vz * R)
       worldPos[i * 3] = x; worldPos[i * 3 + 1] = y; worldPos[i * 3 + 2] = z
-
-      // TRAMPA: un nematodo que pasa sobre el micelio queda atrapado (Pleurotus
-      // es nematófago). Da nitrógeno — la moneda que habilita la fructificación
-      // — y reaparece en otro punto del borde. Es la cadena causal del mundo.
-      if (isNematode[i] && Math.hypot(r.x, r.z) < 0.66 && mycelialAt(r.x, r.z) > 0) {
-        nitrogen += cc.fruiting.trapNitrogen
-        events.push({ type: 'conflict', agent: 'nematodo', agentType: 'soil_fauna', kind: 'trap' })
-        const a = rnd() * Math.PI * 2
-        r.x = Math.cos(a) * 0.8; r.z = Math.sin(a) * 0.8; r.vx = 0; r.vz = 0
-      }
     }
     trails.update(worldPos)
 
-    // ── Fructificación: el clímax. Se gana cazando (nitrógeno), y necesita
-    //    además choque de frío + humedad (spec §7). ──────────────────────────
-    if (eco) {
-      const st = updateFruiting(fruiting, cc.fruiting, step, {
-        nitrogen, temperature: eco.temperature, moisture,
-        co2: clamp01(1 - activity),   // poco recambio de gas cuando la red está calma
-        light: eco.gain,
-      })
-      if (fruiting.nitrogenSpent > 0) { nitrogen -= fruiting.nitrogenSpent; fruiting.nitrogenSpent = 0 }
-      if (st.stage !== lastStage) {
-        if (st.stage === 'primordia') {
-          events.push({ type: 'fruiting', kind: st.deformed ? 'deformed' : 'primordia' })
-        } else if (st.stage === 'sporulating') {
-          events.push({ type: 'fruiting', kind: 'sporulating' })
-        }
-        lastStage = st.stage
-      }
-      drawFruit(st)
-      updateSpores(st, step)
-    }
+    // ── Fructificación: el clímax (se gana cazando; lo decide la simulación). ─
+    const st = sim.fruiting
+    drawFruit(st)
+    updateSporeCloud(st, eco ? eco.windDir || 0 : 0, step)
 
     // Etiqueta: solo al pasar el mouse por encima de un bicho de la fauna.
     let bestI = -1
@@ -1415,7 +1291,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
       for (let i = 0; i < cc.fauna; i++) {
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 3, worldPos[i * 3 + 2]).project(camera)
         if (_proj.z > 1) continue
-        const [vx, vy] = lensNDC(_proj.x, _proj.y)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye)
         const d = Math.hypot(vx - ptrX, vy - ptrY)
         if (d < bestD) { bestD = d; bestI = i; _lx = vx; _ly = vy }
       }
@@ -1435,7 +1311,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
       scene.fog.density = 0.0009 + eco.fog * 0.0022
       // El slot "estación" del HUD muestra la CLASE DE DESCOMPOSICIÓN (1..5),
       // que sale del consumo, no del reloj (spec §9).
-      eco.seasonLabel = decayClass(sub) + '/5'
+      eco.seasonLabel = sim.decayClass() + '/5'
     }
 
     stage.render(step)

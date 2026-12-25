@@ -416,3 +416,23 @@ describe('mycelium: sólo pasa a tierra donde el tronco toca el suelo', () => {
     expect(onLog(net.tips[0].x, net.tips[0].z)).toBe(false)
   })
 })
+
+describe('retirada de la colonia', () => {
+  it('en la retirada mueren las hifas de la periferia', () => {
+    const cycle = { period: 30, retreat: 10, offset: 0, share: 0.1, keep: 0.4, dieback: 0.8 }
+    // Sin poda: lo único que puede matar hifas es la retirada.
+    const cfg = { ...CFG, maxNodes: 1500, maxEdges: 1800, pruneRate: 0, cycle }
+    const net = createNetwork(cfg, [{ x: 0, z: 0, colony: 0 }], seeded(4))
+    const rand = seeded(5)
+    const step = (sec) => { for (let i = 0; i < sec / 0.05; i++) updateNetwork(net, cfg, 0.05, rand, NO_FIELD) }
+    const dist = (e) => Math.hypot(net.nodes[e.b].x, net.nodes[e.b].z)
+    step(19)
+    const alive = net.edges.filter((e) => e.alive)
+    const far = Math.max(...alive.map(dist))
+    const outer = () => net.edges.filter((e) => e.alive && dist(e) > far * 0.7).length
+    const before = outer()
+    expect(before).toBeGreaterThan(5)
+    step(10.5)
+    expect(outer()).toBeLessThan(before / 2)
+  })
+})

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { createSubstrate, resourceAt, consume, updateDecay, decayClass } from '../src/sim/decay.js'
+import { createSubstrate, resourceAt, consume, updateDecay, decayClass, remainingAt, peelProgress } from '../src/sim/decay.js'
+import { CONFIG } from '../src/config.js'
 
 // Cápsula angosta e inclinada, con hojarasca alrededor y algunos cadáveres
 // (la única fuente real de nitrógeno).
@@ -134,5 +135,27 @@ describe('sustrato: el tronco podrido y su despensa', () => {
     expect(Number.isNaN(c.nitrogen)).toBe(false)
 
     expect(Number.isNaN(decayClass(sub))).toBe(false)
+  })
+})
+
+describe('lo que el render necesita de la descomposición', () => {
+  it('cada placa de corteza se suelta al pasar su umbral, de a poco', () => {
+    expect(peelProgress(0, 0.2)).toBe(0)
+    expect(peelProgress(0.2, 0.2)).toBe(0)
+    const medio = peelProgress(0.26, 0.2)
+    expect(medio).toBeGreaterThan(0)
+    expect(medio).toBeLessThan(1)
+    expect(peelProgress(0.9, 0.2)).toBe(1)
+  })
+
+  it('remainingAt baja al comer y los cadáveres aportan lo que diga la configuración', () => {
+    const cfg = { ...CONFIG.fungus.substrate, carcasses: 1, carcassNitrogen: 0.3 }
+    const sub = createSubstrate(cfg, () => 0.5)          // el cadáver cae en (0,0)
+    const antes = resourceAt(sub, 0, 0).nitrogen
+    expect(antes).toBeGreaterThan(0.3)
+    expect(antes).toBeLessThan(0.4)
+    expect(remainingAt(sub, 0, 0)).toBe(1)
+    consume(sub, 0, 0, 5)
+    expect(remainingAt(sub, 0, 0)).toBeLessThan(1)
   })
 })

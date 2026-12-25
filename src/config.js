@@ -283,7 +283,7 @@ export const CONFIG = {
     // un casquete y las astillas no tenían dónde verse.
     // logLift: cuánto se LEVANTA la punta cortada (+eje) para que su disco de
     // anillos apoye entero sobre el suelo, en vez de hundirse como la quebrada.
-    substrate: { logAngle: 0.6, logCurve: 0.35, logArch: 0.07, logBury: 0.10, logLift: 0.05, logSink: 0.4, logHalfLength: 0.52, logRadius: 0.2, barkFrac: 0.18, sapwoodFrac: 0.42, carcasses: 4, litterDensity: 1, gridSize: 48, hardness: { bark: 1.4, sapwood: 0.6, heartwood: 1.8 } },
+    substrate: { logAngle: 0.6, logCurve: 0.35, logArch: 0.07, logBury: 0.10, logLift: 0.05, logSink: 0.4, logHalfLength: 0.52, logRadius: 0.2, barkFrac: 0.18, sapwoodFrac: 0.42, carcasses: 4, carcassNitrogen: 0.3, litterDensity: 1, gridSize: 48, hardness: { bark: 1.4, sapwood: 0.6, heartwood: 1.2 } },
     // Ajustado al look de placa de cultivo (referencia del usuario): más puntas
     // = borde más plumoso; más ramificación + autotropismo = rosetón radial que
     // se esparce parejo; más widthGain = rizomorfos (cordones) marcados.
@@ -314,6 +314,11 @@ export const CONFIG = {
       // hechas. Sin esto, en cuanto todas las puntas se fusionan la colonia se
       // queda sin frentes y el mundo se congela para siempre.
       lateralRate: 40,
+      // La colonia toma el tronco en varios minutos y después alterna agotamiento,
+      // retirada desde la periferia y rebrote. Los segundos son de CRECIMIENTO
+      // (en seco corren más lento). Ver sim/mycelium.js.
+      ramp: { seconds: 150, floor: 0.06 },
+      cycle: { period: 170, retreat: 55, offset: 0.3, share: 0.12, keep: 0.45, dieback: 0.12 },
       // Guerra entre colonias. Dos hongos incompatibles se reconocen ANTES de
       // tocarse y se frenan: queda una franja de nadie con una barrera
       // pigmentada — la "zone line" oscura de la madera podrida. Es competencia
@@ -336,20 +341,27 @@ export const CONFIG = {
     },
     // Cuánto esfuerzo de forrajeo aplica cada punta por segundo. Es lo que
     // agota el sustrato y, por lo tanto, lo que hace que la red se remodele.
-    eatRate: 2.2,
+    eatRate: 0.15,
+    // Lo que digiere cada nodo de la red por segundo: marca el ritmo al que el
+    // tronco sube de clase de descomposición.
+    digestRate: 0.0006,
     // Fructificación (spec §7): se GANA cazando nitrógeno. Un nematodo cazado
     // suma `trapNitrogen`; al juntar `nitrogenThreshold` + choque de frío +
     // humedad, empujan los cuerpos fructíferos. Duraciones en segundos reales.
     fruiting: {
       nitrogenThreshold: 5, nitrogenCost: 5, trapNitrogen: 1.4,
       shockDelta: 2.5, shockWindow: 30, moistureMin: 0.25,
-      co2Max: 0.62, lightMin: 0.5,
+      co2Max: 0.81, lightMin: 0.5,
       primordiaDuration: 6, expandingDuration: 9, sporulatingDuration: 12, senescentDuration: 6,
       sporeRate: 26, deformedSporeFactor: 0.2,
     },
     // Trampa de nematodos (Pleurotus es nematófago): si un nematodo pasa sobre
     // el micelio a menos de esto, queda atrapado. Es lo que da el nitrógeno.
     trapRadius: 0.05,
+    // La presa propia del hongo: nematodos que reptan por el tronco. Cazarlos es
+    // de donde sale casi todo el nitrógeno.
+    worms: { count: 5, respawnMin: 40, respawnMax: 80, speed: 0.025, trapPerSec: 0.06, strugglesFor: 4 },
+    trapNoticeEvery: 30,    // s mínimos entre avisos de trampa en el registro
     fauna: 10,              // agentes visibles de fauna del suelo
     litter: 900,            // puntos de hojarasca
     // Bajo a propósito: la textura de la corteza la lleva la MALLA ILUMINADA

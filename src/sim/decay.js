@@ -86,7 +86,7 @@ function sampleBase(cfg, x, z) {
     const d = Math.hypot(x - c.x, z - c.z)
     if (d < c.radius) {
       // Decae del centro al borde para no dejar un escalón visible.
-      nitrogen += CARCASS_NITROGEN * (1 - d / c.radius)
+      nitrogen += (cfg.carcassNitrogen ?? CARCASS_NITROGEN) * (1 - d / c.radius)
     }
   }
   return { layer: base.layer, hardness: base.hardness, carbon: base.carbon, nitrogen }
@@ -130,6 +130,11 @@ export function resourceAt(sub, x, z) {
     hardness: base.hardness,
     layer: base.layer,
   }
+}
+
+/** Fracción (0..1) que queda sin comer en la celda de (x,z). */
+export function remainingAt(sub, x, z) {
+  return 1 - sub.grid[cellIndex(sub.cfg.gridSize, x, z)]
 }
 
 /**
@@ -197,4 +202,9 @@ export function decayClass(sub) {
   if (totalCarbon <= 0) return 1
   const frac = consumedCarbon / totalCarbon
   return clamp(1 + Math.floor(frac * 5), 1, 5)
+}
+
+/** 0..1: cuánto se soltó una placa de corteza que cede al pasar `threshold`. */
+export function peelProgress(barkPeel, threshold, span = 0.12) {
+  return clamp((barkPeel - threshold) / span, 0, 1)
 }
