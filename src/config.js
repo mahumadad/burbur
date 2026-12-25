@@ -355,6 +355,8 @@ export const CONFIG = {
       primordiaDuration: 6, expandingDuration: 9, sporulatingDuration: 12, senescentDuration: 6,
       sporeRate: 26, deformedSporeFactor: 0.2,
     },
+    // El hongo que brilla: vuelve siempre, no hay que ganárselo. Segundos reales.
+    glowcap: { count: 9, firstAfter: 25, restSec: 50, budSec: 10, growSec: 22, glowSec: 70, fadeSec: 14 },
     // Trampa de nematodos (Pleurotus es nematófago): si un nematodo pasa sobre
     // el micelio a menos de esto, queda atrapado. Es lo que da el nitrógeno.
     trapRadius: 0.05,

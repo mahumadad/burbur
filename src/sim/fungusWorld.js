@@ -4,6 +4,7 @@ import { createLogShape } from './logShape.js'
 import { createSubstrate, resourceAt, remainingAt, consume, decayClass, updateDecay } from './decay.js'
 import { createNetwork, updateNetwork } from './mycelium.js'
 import { createFruiting, updateFruiting } from './fruiting.js'
+import { createGlowcap, stepGlowcap, chance } from './glowcap.js'
 import { createRoamers, updateRoamers } from './wander.js'
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -61,6 +62,7 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
   })
   const catches = []
   const fruiting = createFruiting(cc.fruiting)
+  const glowcap = createGlowcap(cc.glowcap)
   const nitrogen = { stock: 0, hunted: 0, absorbed: 0, traps: 0 }
   let lastStage = 'dormant'
   let demarcCooldown = 0
@@ -90,6 +92,17 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
     if (trapCooldown > 0) return
     trapCooldown = cc.trapNoticeEvery
     events.push({ type: 'conflict', agent: 'nematodo', agentType: 'soil_fauna', kind: 'trap' })
+  }
+
+  /** Dónde brota el hongo que brilla: una hifa viva sobre el lomo, no en las puntas. */
+  function glowSpot(seed) {
+    const near = []
+    for (const n of net.nodes) {
+      if (!n.alive || n.side < 0) continue
+      const [u, v] = shape.worldToUV(n.x, n.z)
+      if (Math.abs(u) < shape.halfLen * 0.6 && Math.abs(v) < shape.logRAt(u) * 0.55) near.push({ x: n.x, z: n.z, u, v })
+    }
+    return near.length ? near[Math.floor(chance(seed) * near.length)] : null
   }
 
   function updateWorms(dt, events) {
@@ -181,6 +194,9 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
       peelTimer = 0
     }
 
+    const glowing = stepGlowcap(glowcap, cc.glowcap, dt, glowSpot)
+    if (glowing) events.push({ type: 'glowcap', kind: glowing })
+
     if (eco) {
       const st = updateFruiting(fruiting, cc.fruiting, dt, {
         nitrogen: nitrogen.stock, temperature: eco.temperature, moisture,
@@ -199,5 +215,5 @@ export function createFungusSim(cfg, { names = [], rand = Math.random } = {}) {
     return { events, barriers }
   }
 
-  return { shape, sub, net, field, seeds, roamers, worms, catches, fruiting, nitrogen, step, decayClass: () => rot }
+  return { shape, sub, net, field, seeds, roamers, worms, catches, fruiting, glowcap, nitrogen, step, decayClass: () => rot }
 }

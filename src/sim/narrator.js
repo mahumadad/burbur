@@ -441,6 +441,10 @@ export const FUNGUS_LEXICON = {
     }
     return map[ev.kind] || map.primordia
   },
+  // El hongo que brilla: asoma y, cuando se abre, se enciende.
+  glowcap: (ctx, ev) => (ev.kind === 'glow'
+    ? { log: 'Los paraguas se abren y encienden la corteza de verde.', short: 'se encienden los hongos' }
+    : { log: 'Un botón de luz asoma entre las hifas.', short: 'asoma un hongo' }),
 }
 
 // Poza de marea: vocabulario del intermareal rocoso. Además de las acciones por

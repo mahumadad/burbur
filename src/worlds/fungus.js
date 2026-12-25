@@ -7,6 +7,8 @@ import { PALETTE } from '../config.js'
 import { resourceAt, peelProgress } from '../sim/decay.js'
 import { tipPositions } from '../sim/mycelium.js'
 import { createFungusSim } from '../sim/fungusWorld.js'
+import { growthOf, openOf, lightOf, glowcapGeometry } from '../sim/glowcap.js'
+import { createCages } from '../render/engine/cages.js'
 import { createCluster, mushroomGeometry, createSpore, updateSpores } from '../sim/pleurotus.js'
 import { noise2 } from '../render/noise.js'
 import { barkCell } from '../render/bark.js'
@@ -50,10 +52,9 @@ const C_LITTER = [0.42, 0.36, 0.17]
 // como en el tronco escaneado de referencia (GLB).
 const C_MOSS = [0.24, 0.44, 0.16]
 const C_LICHEN = [0.62, 0.68, 0.55]
-// La red: dos micelios reales, no colores de dato. Pleurotus = blanco cálido
-// crema (colonia 0); Trametes = gris-azulado pálido (colonia 1). Más orgánico
-// que blanco/cian puros.
-const C_COLONY = [[1.0, 0.95, 0.82], [0.66, 0.82, 0.86]]
+// La red brilla con luz propia (foxfire): verde la colonia 0, azul la 1.
+const C_COLONY = [[0.16, 0.95, 0.52], [0.22, 0.5, 1.0]]
+const C_GLOWCAP = [0.35, 1.0, 0.62]
 const FAUNA_COLORS = [PALETTE.yellow, PALETTE.orange, PALETTE.bond]
 
 // Cuánto se levanta el tronco en Y por unidad de radio (mundo). Puramente
@@ -84,6 +85,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
   const { scene, camera, controls } = stage
   const draw = createDraw(rc)
   const kit = createAgentKit(rc)
+  const cages = createCages(scene, { max: 1, width: 0.9 })
 
   // Lente macro (spec §1 decisión 2): se sube el DOF falso que ya existe —NO
   // se toca el DOF global de otros mundos— así el fondo se disuelve sin perder
@@ -426,6 +428,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
     }
   }
 
+  let sun, bounce
   // ─── La malla leñosa completa + su luz. Lambert (NO basic): la textura la
   // hace la LUZ sobre la geometría rugosa. El resto del mundo es unlit (points/
   // lines/basic) y no ve estas luces; solo la madera las aprovecha. ───────────
@@ -452,14 +455,14 @@ export function createFungusScene(container, cfg, agentNames = []) {
     // Intensidades altas a propósito: three ≥r155 usa iluminación física y el
     // Lambert divide por π, así que una direccional de 1.0 deja la superficie a
     // menos de un tercio de su albedo.
-    const sun = new THREE.DirectionalLight(0xfff5e8, 3.4)
+    sun = new THREE.DirectionalLight(0xfff5e8, 3.4)
     sun.position.set(0.94, 0.4, 0.16)
     scene.add(sun)
     // REBOTE frío desde el lado opuesto y bajo. No es un segundo sol: con un
     // solo direccional la cara del quiebre —que mira justo en contra— quedaba
     // siempre a contraluz y las astillas no se veían nunca. Débil, para no
     // aplanar el relieve que consigue el sol rasante.
-    const bounce = new THREE.DirectionalLight(0x9fb4d0, 1.1)
+    bounce = new THREE.DirectionalLight(0x9fb4d0, 1.1)
     bounce.position.set(-0.85, 0.3, -0.45)
     scene.add(bounce)
     // Ambiente frío y contenido: la fisura tiene que irse casi a negro.
@@ -622,6 +625,8 @@ export function createFungusScene(container, cfg, agentNames = []) {
   const tipsCloud = createPointCloud(cc.mycelium.maxTips, draw.pointMaterial)
   scene.add(tipsCloud.mesh)
 
+  // La luz de la red: más viva cuanto más oscuro está el bosque.
+  let foxfire = 1
   function drawNetwork() {
     netBuf.begin()
     for (const e of net.edges) {
@@ -641,10 +646,12 @@ export function createFungusScene(container, cfg, agentNames = []) {
       // distinto de día que de noche). El brillo se modula con la distancia al
       // inóculo, así aparecen los anillos característicos de una placa.
       const org = net.origins && net.origins[e.colony]
-      let band = 1
+      let band = 1, wave = 0
       if (org) {
         const rr = Math.hypot((a.x + b.x) / 2 - org.x, (a.z + b.z) / 2 - org.z)
         band = 0.55 + 0.45 * Math.abs(Math.sin(rr * 26))
+        // Un pulso de luz sale del inóculo y recorre la red hacia el frente.
+        wave = Math.max(0, Math.sin(rr * 13 - clock * 1.1 + e.colony * 2.4)) ** 8
       }
       const wobble = Math.sin((e.a * 12.9898 + e.b * 78.233) % 6.2832)
       const arc = wobble * d * 0.18
@@ -668,7 +675,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
       if (e.width >= CORD_W) {
         // CORDÓN (rizomorfo): haz de 3 hifas paralelas curvas, brillante — las
         // "autopistas" que consolidan el territorio ganado.
-        const bright = Math.min(1, 0.7 + e.width * 5) * band
+        const bright = (0.5 * band + 0.75 * wave) * foxfire
         const off = Math.min(1.6, 0.5 + e.width * 8)
         for (const lat of [-off, 0, off]) {
           const ca = tint(base, fa * bright), cb = tint(base, fb * bright)
@@ -680,7 +687,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
         }
       } else {
         // MALLA FINA: la trama difusa entre cordones, tenue y también curva.
-        const dim = (0.4 + e.width * 6) * band
+        const dim = ((0.16 + Math.min(1, e.width / CORD_W) * 0.24) * band + 0.5 * wave) * foxfire
         const ca = tint(base, fa * dim), cb = tint(base, fb * dim)
         for (let s = 0, p0 = curvePt(0, 0); s < SEG; s++) {
           const p1 = curvePt(s + 1, 0)
@@ -943,7 +950,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
         tipsCloud.col[i * 3] = glow[0] * fade
         tipsCloud.col[i * 3 + 1] = glow[1] * fade
         tipsCloud.col[i * 3 + 2] = glow[2] * fade
-        tipsCloud.size[i] = 0.7
+        tipsCloud.size[i] = 0.55
       } else {
         tipsCloud.pos[i * 3 + 1] = -9999 // slot sin punta: aparcado (convención del repo)
       }
@@ -970,6 +977,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
   stage.setResizeHook((m) => {
     draw.uniforms.uProj.value = m.proj
     kit.setResolution(m.w * m.dpr, m.h * m.dpr)
+    cages.setResolution(m.w * m.dpr, m.h * m.dpr)
   })
 
   // ─── Etiqueta flotante: solo al pasar el mouse por encima de un bicho ─────
@@ -1063,7 +1071,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
         const wa = toWorld(a, m.at), wb = toWorld(b, m.at)
         wa[1] -= wilt * wilt * Math.hypot(a[0], a[2]) * 0.6
         wb[1] -= wilt * wilt * Math.hypot(b[0], b[2]) * 0.6
-        const c = [cream[0] * 0.95 * fade, cream[1] * 0.9 * fade, cream[2] * 0.8 * fade]
+        const c = tint(C_GLOWCAP, fade) // las láminas brillan
         gillBuf.push(wa[0], wa[1], wa[2], wb[0], wb[1], wb[2], c, c)
       }
       for (let i = 1; i < g.margin.length; i++) {
@@ -1077,6 +1085,108 @@ export function createFungusScene(container, cfg, agentNames = []) {
     fruitGeo.setDrawRange(0, n)
     fruitGeo.attributes.position.needsUpdate = true
     fruitGeo.attributes.color.needsUpdate = true
+  }
+
+  // ─── EL HONGO QUE BRILLA: paraguas de luz sobre el lomo, y la jaula que lo
+  // envuelve. El ciclo y la forma salen de sim/glowcap.js.
+  const GLOW_TRIS = cc.glowcap.count * 12 * 9
+  const glowPos = new Float32Array(GLOW_TRIS * 9), glowCol = new Float32Array(GLOW_TRIS * 9)
+  const glowGeo = new THREE.BufferGeometry()
+  glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3))
+  glowGeo.setAttribute('color', new THREE.BufferAttribute(glowCol, 3))
+  const glowMat = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  })
+  const glowMesh = new THREE.Mesh(glowGeo, glowMat)
+  const glowLines = createLineBuffer(cc.glowcap.count * 80, new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }))
+  glowMesh.frustumCulled = false
+  glowMesh.renderOrder = 6
+  glowLines.mesh.renderOrder = 7
+  scene.add(glowMesh, glowLines.mesh)
+  const lamp = new THREE.PointLight(0x4dffa0, 0, 70, 1.4)
+  scene.add(lamp)
+  const motes = createPointCloud(90, draw.pointMaterial)
+  scene.add(motes.mesh)
+  const moteState = []
+  let glowKey = ''
+  let crown = [0, 0, 0]
+
+  function drawGlowcap(step) {
+    const g = sim.glowcap
+    const light = lightOf(g, cc.glowcap)
+    const breath = light * (0.86 + 0.14 * Math.sin(clock * 1.3)) * Math.min(1.15, foxfire)
+    glowMat.color.setScalar(breath)
+    glowLines.mesh.material.color.setScalar(Math.min(1, breath * 1.2))
+    const spot = g.spot
+    const lead = growthOf(g, cc.glowcap)
+    const ground = (m) => surfaceY(spot.x + m.dx / R, spot.z + m.dz / R)
+    const key = `${g.births}|${Math.round(lead * 160)}|${g.stage === 'grow' ? Math.round(g.t * 5) : g.stage}`
+    if (key !== glowKey) {
+      glowKey = key
+      let n = 0
+      glowLines.begin()
+      if (lead > 0) for (const m of g.members) {
+        const grow = growthOf(g, cc.glowcap, m.delay)
+        if (grow <= 0.01) continue
+        const shape = glowcapGeometry(m, grow, openOf(grow))
+        const x = spot.x * R + m.dx, y = ground(m) - 0.4, z = spot.z * R + m.dz
+        const line = (a, b, k0, k1) => glowLines.push(x + a[0], y + a[1], z + a[2], x + b[0], y + b[1], z + b[2],
+          tint(C_GLOWCAP, k0), tint(C_GLOWCAP, k1))
+        const drop = shape.tip[1] - shape.rim[0][1] || 1
+        for (const tri of shape.cap) for (const p of tri) {
+          glowPos[n] = x + p[0]; glowPos[n + 1] = y + p[1]; glowPos[n + 2] = z + p[2]
+          // El borde concentra la luz; la cúpula queda translúcida.
+          const k = 0.10 + 0.42 * ((shape.tip[1] - p[1]) / drop) ** 1.5
+          for (let c = 0; c < 3; c++) glowCol[n + c] = C_GLOWCAP[c] * k
+          n += 3
+        }
+        shape.stem.forEach(([a, b], i) => line(a, b, 0.2 + i * 0.07, 0.27 + i * 0.07))
+        for (const [a, b] of shape.ribs) line(a, b, 0.4, 0.55)
+        for (const [a, b] of shape.gills) line(a, b, 0.5, 0.9)
+      }
+      glowLines.commit()
+      glowGeo.setDrawRange(0, n / 3)
+      glowGeo.attributes.position.needsUpdate = true
+      glowGeo.attributes.color.needsUpdate = true
+    }
+    cages.begin()
+    lamp.intensity = lead > 0 ? breath * 420 : 0
+    if (lead > 0) {
+      const m = g.members[0]
+      const top = glowcapGeometry(m, lead, openOf(lead)).tip
+      crown = [spot.x * R + top[0], ground(m) + top[1], spot.z * R + top[2]]
+      const [x, y, z] = crown
+      lamp.position.set(x, y + 2, z)
+      const r = 13 * lead
+      cages.put('ico', { x, y: y - 3 * lead, z, fx: 0, fy: 0, fz: 1, across: r, high: r, long: r, spin: clock * 0.12 },
+        C_GLOWCAP, light * 0.4)
+    }
+    cages.commit()
+
+    // Motas de luz: suben del sombrero mientras está encendido.
+    if (g.stage === 'glow' && moteState.length < 90 && rnd() < 9 * step) {
+      const a = rnd() * Math.PI * 2, d = rnd() * 7
+      moteState.push({ x: crown[0] + Math.cos(a) * d, y: crown[1] - 3, z: crown[2] + Math.sin(a) * d, a, age: 0, ttl: 6 + rnd() * 6 })
+    }
+    for (let i = moteState.length - 1; i >= 0; i--) {
+      const m = moteState[i]
+      m.age += step
+      m.y += step * 2.6
+      m.x += Math.cos(m.a + clock * 0.5) * step * 1.4
+      m.z += Math.sin(m.a + clock * 0.4) * step * 1.4
+      if (m.age > m.ttl) moteState.splice(i, 1)
+    }
+    for (let i = 0; i < 90; i++) {
+      const m = moteState[i]
+      if (!m) { motes.pos[i * 3 + 1] = -9999; continue }
+      const f = Math.sin((m.age / m.ttl) * Math.PI)
+      motes.pos.set([m.x, m.y, m.z], i * 3)
+      motes.col.set(tint(C_GLOWCAP, f), i * 3)
+      motes.size[i] = 0.32
+    }
+    motes.commit()
   }
 
   function updateSporeCloud(st, windDir, step) {
@@ -1253,6 +1363,13 @@ export function createFungusScene(container, cfg, agentNames = []) {
     // con su propia cadencia, en la simulación).
     for (const ev of barriers) addZoneMark(ev)
 
+    if (eco) {
+      // De noche el sol se apaga y manda la luz de los hongos.
+      const day = clamp01((eco.gain - 0.76) / 0.36)
+      foxfire = 1.3 - day * 0.45
+      sun.intensity = 1.5 + day * 1.2
+      bounce.intensity = 1.1
+    }
     drawNetwork()
     drawFront()
     drawSoilDepth()
@@ -1282,6 +1399,7 @@ export function createFungusScene(container, cfg, agentNames = []) {
     // ── Fructificación: el clímax (se gana cazando; lo decide la simulación). ─
     const st = sim.fruiting
     drawFruit(st)
+    drawGlowcap(step)
     updateSporeCloud(st, eco ? eco.windDir || 0 : 0, step)
 
     // Etiqueta: solo al pasar el mouse por encima de un bicho de la fauna.
