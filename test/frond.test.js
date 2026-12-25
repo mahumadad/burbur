@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { NODES, createFrond, stepFrond, frondCurve, uncoiled, pinnaOpen } from '../src/sim/frond.js'
+import { NODES, createFrond, stepFrond, frondCurve, uncoiled, pinnaOpen, frondLength } from '../src/sim/frond.js'
 import { createSporangium, stepSporangium } from '../src/sim/sporangium.js'
 import { createSporophyte, stepSporophyte, sporophyteTip } from '../src/sim/sporophyte.js'
 import { CONFIG } from '../src/worlds/moss/definition.js'
@@ -38,6 +38,16 @@ describe('fronda del helecho', () => {
     expect(pinnaOpen(f, 0.2)).toBe(1)
     expect(pinnaOpen(f, 0.9)).toBe(0)
     expect(uncoiled(frond({ unroll: 1, stage: 'open' }))).toBe(1)
+  })
+
+  it('de joven es corta y crece hasta su talla, más rápido con el aire húmedo', () => {
+    const young = () => frond({ size: 0.5, hold: 1e9 })
+    const wet = young(), dry = young(), first = frondLength(wet)
+    for (let i = 0; i < 600; i++) { stepFrond(wet, F, 0.1, 1); stepFrond(dry, F, 0.1, 0) }
+    expect(frondLength(wet)).toBeGreaterThan(first * 1.15)
+    expect(frondLength(wet) - first).toBeGreaterThan((frondLength(dry) - first) * 1.5)
+    for (let i = 0; i < 9000; i++) stepFrond(wet, F, 0.1, 1)
+    expect(frondLength(wet)).toBeCloseTo(wet.length)
   })
 
   it('vive en orden: brota, se desenrolla, madura, envejece y vuelve a brotar', () => {

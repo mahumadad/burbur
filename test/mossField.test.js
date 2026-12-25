@@ -612,3 +612,47 @@ describe('los bichos sobre el musgo', () => {
     expect(s.grow).toBe(1)
   })
 })
+
+describe('los helechos crecen y esporulan', () => {
+  const SOFT = ecoFor('sol filtrado')
+  const grown = (st) => st.fronds.reduce((a, f) => a + f.size, 0) / st.fronds.length
+  it('la mata arranca joven y a los cinco minutos se nota más grande', () => {
+    const m = calm(make())
+    const before = grown(m.state)
+    expect(before).toBeLessThan(0.75)
+    run(m, 300, SOFT, undefined, 0.1)
+    expect(grown(m.state)).toBeGreaterThan(before * 1.25)
+  })
+  it('las frondas abiertas sueltan nubes de esporas doradas, sin esperar a la sequía', () => {
+    const m = calm(make())
+    let most = 0
+    const seen = kinds(run(m, 90, SOFT, (st) => { most = Math.max(most, st.spores.filter((s) => s.active && s.kind === 2).length) }))
+    expect(seen).toContain('shed')
+    expect(most).toBeGreaterThan(40)
+    expect(most).toBeLessThan(CONFIG.spores.max * 0.8) // deja lugar a las del musgo
+  })
+  it('cada nube nace en su fronda, no en cualquier parte', () => {
+    const m = calm(make())
+    let checked = 0
+    run(m, 60, SOFT, (st) => {
+      for (const s of st.spores) {
+        if (!s.active || s.kind !== 2 || s.t > 0.051) continue
+        const near = Math.min(...Array.from({ length: st.curves.length / 3 }, (_, i) =>
+          Math.hypot(st.curves[i * 3] - s.x, st.curves[i * 3 + 1] - s.y, st.curves[i * 3 + 2] - s.z)))
+        expect(near).toBeLessThan(4)
+        checked++
+      }
+    })
+    expect(checked).toBeGreaterThan(20)
+  })
+  it('con aguacero no suelta: las esporas mojadas no vuelan', () => {
+    const m = calm(make())
+    run(m, 20, WET)
+    expect(kinds(run(m, 60, WET))).not.toContain('shed')
+  })
+  it('una fronda enrollada o marchita no suelta', () => {
+    const m = calm(make())
+    for (const f of m.state.fronds) Object.assign(f, { stage: 'crozier', t: 0, unroll: 0, grow: 0 })
+    expect(kinds(run(m, 40, SOFT))).not.toContain('shed')
+  })
+})

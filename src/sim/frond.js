@@ -13,6 +13,7 @@ const smooth = (a, b, x) => {
 /** @param {{x,y,z,dir,lean,length}} at  dónde nace, hacia dónde se inclina y cuánto mide */
 export function createFrond(cfg, at, rand = Math.random) {
   return {
+    size: 1, // qué parte de su talla adulta alcanzó
     ...at,
     stage: 'open', t: 0, unroll: 1, age: 0, grow: 1,
     hold: cfg.openSec[0] + rand() * cfg.openSec[1],
@@ -24,6 +25,8 @@ function enter(f, stage) { f.stage = stage; f.t = 0 }
 /** @returns {'unfurled'|null} avisa cuando termina de abrirse */
 export function stepFrond(f, cfg, dt, vigor = 1, rand = Math.random) {
   f.t += dt
+  // La mata sigue creciendo toda su vida, y más con agua.
+  f.size = Math.min(1, f.size + (dt / cfg.matureSec) * (0.3 + 0.7 * vigor))
   switch (f.stage) {
     case 'crozier':
       f.grow = Math.min(1, f.t / cfg.crozierSec)
@@ -52,7 +55,7 @@ export function stepFrond(f, cfg, dt, vigor = 1, rand = Math.random) {
 /** Hasta qué fracción de su largo está desenrollada. */
 export const uncoiled = (f) => (f.unroll >= 1 ? 1 : 0.12 + 0.88 * f.unroll)
 /** Largo actual: la fronda también crece mientras se abre. */
-export const frondLength = (f) => f.length * (0.45 + 0.55 * f.unroll) * f.grow
+export const frondLength = (f) => f.length * (0.45 + 0.55 * f.unroll) * f.grow * f.size
 
 /** Cuánto se abrió la hojuela que nace en la fracción `s` del raquis. */
 export const pinnaOpen = (f, s) => (f.unroll >= 1 ? 1 : smooth(0, 0.22, uncoiled(f) - s))

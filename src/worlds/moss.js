@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createCages } from '../render/engine/cages.js'
 import { createStage } from '../render/stage.js'
 import { portraitOrbit } from '../render/stageOptions.js'
 import { lensNDC } from '../render/lens.js'
@@ -20,7 +21,7 @@ import * as S from './moss/shaders.js'
 
 const TAU = Math.PI * 2
 const SUN_DIR = new THREE.Vector3(-0.52, 0.42, -0.74).normalize()
-const HALOS = 90
+const HALOS = 130
 const DEW = 1500
 const RAYS = 7
 const CUPS = 15
@@ -261,6 +262,15 @@ export function createMossScene(container, cfg, agentNames = []) {
     })
     frondLife.needsUpdate = true
     pinSize.needsUpdate = true
+    // Al esporular, un resplandor recorre la fronda hacia la punta.
+    fronds.forEach((f, i) => {
+      if (f.shed <= 0) return
+      for (let k = 0; k < 4; k++) {
+        const at = (i * NODES + Math.round((0.5 + k * 0.15) * (NODES - 1))) * 3
+        const g = f.shed * Math.max(0, 1 - Math.abs((1 - f.shed) * 5 - k) * 0.45) * 0.4
+        if (g > 0.01) halo(curves[at], curves[at + 1], curves[at + 2], 4.5, g, g * 0.75, g * 0.25)
+      }
+    })
   }
 
   // ─── ESPORANGIOS del helecho ──────────────────────────────────────────────
@@ -395,6 +405,16 @@ export function createMossScene(container, cfg, agentNames = []) {
     }
   }
 
+  // ─── FIGURAS: una jaula tenue alrededor de cada bicho con nombre; los de fondo
+  // quedan sueltos. [jaula, medio ancho, medio alto, medio largo, altura del centro]
+  const cages = createCages(scene, { max: state.slots.length, width: 1.1, opacity: 0.85 })
+  const WRAP = {
+    bears: ['ico', 1.35, 1.3, 2.05, 1.0, [0.95, 0.95, 0.75]],
+    rotifers: ['frustum', 0.75, 1.25, 0.75, 1.15, [0.55, 1.0, 0.9]],
+    springtails: ['octa', 0.95, 1.05, 1.75, 0.6, [0.72, 0.74, 1.0]],
+    mites: ['hex', 1.7, 1.15, 1.95, 0.95, [1.0, 0.55, 0.42]],
+  }
+
   // ─── BICHOS ───────────────────────────────────────────────────────────────
   const critterMat = (defines, stride, thin, gloss, fuzz) => shader(
     { ...light, uStride: { value: stride }, uThin: { value: thin }, uGloss: { value: gloss }, uFuzz: { value: fuzz } },
@@ -416,8 +436,10 @@ export function createMossScene(container, cfg, agentNames = []) {
   // Los bichos con nombre laten con su destello.
   const slotOf = new Map(state.slots.map((b, i) => [b, i]))
   const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1)
+  const _ahead = new THREE.Vector3()
   const _up = new THREE.Vector3(), _q = new THREE.Quaternion(), _turn = new THREE.Quaternion()
   function drawCritters(swarm, clock) {
+    cages.begin()
     for (const [kind, herd] of Object.entries(herds)) {
       herd.members.forEach((b, i) => {
         const slot = slotOf.get(b)
@@ -452,6 +474,18 @@ export function createMossScene(container, cfg, agentNames = []) {
         herd.mesh.setMatrixAt(i, dummy.matrix)
         herd.anim.setXYZW(i, kind === 'rotifers' ? b.spin : b.gait, b.moving, curl, flash)
 
+        if (slot !== undefined && grow > 0) {
+          const [cage, across, high, long, rise, color] = WRAP[kind]
+          // Hecho bolita, la figura se encoge con él.
+          const s = k * (kind === 'bears' ? 1 - 0.3 * b.curl : 1)
+          _ahead.set(1, 0, 0).applyQuaternion(dummy.quaternion)
+          if (kind === 'rotifers') _ahead.set(1, 0, 0)
+          cages.put(cage, {
+            x: b.x + _up.x * rise * s, y: b.y + lift + _up.y * rise * s, z: b.z + _up.z * rise * s,
+            fx: _ahead.x, fy: _ahead.y, fz: _ahead.z, across: across * s, high: high * s, long: long * s,
+            spin: kind === 'rotifers' ? b.spin * 0.1 : 0,
+          }, color, (0.75 + flash * 0.6) * (0.55 + 0.45 * state.sun))
+        }
         if (kind !== 'rotifers') {
           const floor = b.air ? surfaceAt(state, P, b.x, b.z) : b.y
           const near = Math.max(0, 1 - (b.y - floor) / 9)
@@ -463,6 +497,7 @@ export function createMossScene(container, cfg, agentNames = []) {
       herd.mesh.instanceMatrix.needsUpdate = true
       herd.anim.needsUpdate = true
     }
+    cages.commit()
     for (const p of state.pools) stamp(shadows, p.x + p.r * 0.25, p.y + 0.12, p.z + p.r * 0.3, p.r * 1.35, p.r * 1.3, flat, 0.55, 0, 0)
   }
 
@@ -487,7 +522,11 @@ export function createMossScene(container, cfg, agentNames = []) {
       if (!s.active) continue
       const k = Math.min(1, (P.spores.lifeSec - s.t) / 4) * (0.55 + 0.45 * Math.max(sx, sy))
       // Doradas las del helecho, verdosas las del musgo.
-      if (s.kind) setPoint(spores, n++, s.x, s.y, s.z, 1.0 * k, 0.76 * k, 0.26 * k, 0.19)
+      if (s.kind === 2) {
+        // La esporada del helecho brilla al salir y se va apagando.
+        const g = k * (0.75 + 0.6 * Math.exp(-s.t * 0.5))
+        setPoint(spores, n++, s.x, s.y, s.z, 1.0 * g, 0.80 * g, 0.34 * g, 0.21)
+      } else if (s.kind) setPoint(spores, n++, s.x, s.y, s.z, 1.0 * k, 0.76 * k, 0.26 * k, 0.19)
       else setPoint(spores, n++, s.x, s.y, s.z, 0.80 * k, 0.95 * k, 0.42 * k, 0.15)
     }
     spores.mesh.geometry.setDrawRange(0, n)
@@ -591,6 +630,7 @@ export function createMossScene(container, cfg, agentNames = []) {
   stage.setResizeHook((m) => {
     dots.uniforms.uProj.value = m.proj
     beadU.uProj.value = m.proj
+    cages.setResolution(m.w * m.dpr, m.h * m.dpr)
     const next = portraitOrbit(baseOrbit, camera.aspect)
     const k = next / fitted
     fitted = next

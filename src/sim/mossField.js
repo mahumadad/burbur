@@ -14,7 +14,7 @@ import {
 
 const TAU = Math.PI * 2
 export const EVENT_KINDS = [
-  'sporangium', 'capsule', 'drop', 'unfurled', 'tun', 'revive', 'hunt', 'escape', 'sprout',
+  'sporangium', 'capsule', 'drop', 'unfurled', 'tun', 'revive', 'hunt', 'escape', 'sprout', 'shed',
 ]
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -86,6 +86,7 @@ export function createMoss(cfg, slotClass, rand = Math.random) {
         dir: fern.dir + spread * 3.1,
         lean: 0.1 + Math.abs(spread) * 0.5,
         length: fern.length * (0.78 + rand() * 0.3),
+        size: cfg.fern.youngSize + (k % 3) * 0.09,
       }, rand))
     }
   })
@@ -96,6 +97,8 @@ export function createMoss(cfg, slotClass, rand = Math.random) {
     else if (turn === 3 && i % 8 === 3) { f.stage = 'unrolling'; f.unroll = 0.5 + rand() * 0.25 }
     else f.t = rand() * f.hold * 0.8
   })
+  // Cada una suelta su nube a su turno: `shedIn` es cuánto le falta.
+  fronds.forEach((f, i) => { f.shedIn = cfg.shed.everySec * ((i * 0.618) % 1); f.shed = 0 })
   const curves = new Float32Array(fronds.length * NODES * 3)
 
   const sporangia = []
@@ -353,10 +356,37 @@ function sow(state, n, kind, x, y, z, vx, vy, vz, rand) {
   }
 }
 
+/**
+ * La esporada: cada fronda abierta suelta, a su turno, una nube dorada desde la
+ * mitad de su largo hacia la punta. Con el aire empapado espera: mojadas no vuelan.
+ */
+function stepShed(state, cfg, dt, age, events, rand) {
+  const { shed } = cfg
+  state.fronds.forEach((f, i) => {
+    f.shed = Math.max(0, f.shed - dt / shed.glowSec)
+    if (f.stage !== 'open') return
+    f.shedIn -= dt
+    if (f.shedIn > 0 || state.air > shed.airMax) return
+    f.shedIn = shed.everySec * (0.8 + rand() * 0.4)
+    f.shed = 1
+    const n = Math.round(shed.spores * age.spores)
+    for (let k = 0; k < n; k++) {
+      const at = (i * NODES + Math.round((0.45 + 0.53 * (k / n)) * (NODES - 1))) * 3
+      const side = k % 2 ? 1 : -1
+      const wide = side * (0.4 + rand() * 2)
+      const nx = -Math.sin(f.dir), nz = Math.cos(f.dir)
+      sow(state, 1, 2, state.curves[at] + nx * wide, state.curves[at + 1] - 0.3, state.curves[at + 2] + nz * wide,
+        nx * side * 2.2, 1.4, nz * side * 2.2, rand)
+    }
+    tell(state, cfg, events, 'shed', f.x)
+  })
+}
+
 function stepPlants(state, cfg, dt, age, events, rand) {
   for (const f of state.fronds) {
     if (stepFrond(f, cfg.fern, dt, Math.min(1.6, state.air * age.unroll), rand)) tell(state, cfg, events, 'unfurled', f.x)
   }
+  stepShed(state, cfg, dt, age, events, rand)
   const { sporangium } = cfg
   for (const s of state.sporangia) {
     // Solo hay esporangios en frondas maduras.

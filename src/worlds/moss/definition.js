@@ -46,8 +46,9 @@ export const CONFIG = {
   ],
   fern: {
     pitch: 0.16, minCurl: 0.4, arch: 0.034, wilt: 0.03, pinnae: 28,
-    crozierSec: 14, unrollSec: 60, openSec: [150, 110], ageSec: 45,
+    youngSize: 0.5, matureSec: 420, crozierSec: 14, unrollSec: 60, openSec: [150, 110], ageSec: 45,
   },
+  shed: { everySec: 26, glowSec: 5, spores: 18, airMax: 0.78 },
   sporangium: { perFrond: 6, wetAt: 0.8, fireAt: [0.12, 0.4], wetSec: 8, drySec: 11, spores: 14 },
   sporophyte: { count: 34, height: [5, 8.5], growSec: 55, ripeSec: 12, openSec: 28, emptySec: 30, puffSec: 1.3, dryAt: 0.35 },
   spores: { max: 420, fall: 1.3, lifeSec: 26 },
@@ -66,7 +67,7 @@ export const CONFIG = {
 
   // Segundos mínimos entre dos avisos del mismo tipo.
   cadence: {
-    sporangium: 40, capsule: 40, drop: 38, unfurled: 45, tun: 30, revive: 30, hunt: 30, escape: 30, sprout: 45,
+    sporangium: 40, capsule: 40, drop: 38, unfurled: 45, tun: 30, revive: 30, hunt: 30, escape: 30, sprout: 45, shed: 50,
   },
 
   // La luz de cada clima: color del sol, fuerza, luz pareja, bruma y cuánto rocío cuaja.
@@ -278,6 +279,7 @@ export function liveLexicon(view) {
     },
     byKind: {
       sporangium: () => line('Un esporangio del helecho se seca, se dobla hacia atrás y lanza sus esporas como una catapulta.', 'catapulta de esporas'),
+      shed: () => line('Una fronda madura suelta su nube de esporas doradas, y el aire se las lleva.', 'esporulan los helechos'),
       capsule: () => line('Una cápsula del musgo suelta su tapa y deja salir las esporas.', 'se abre una cápsula'),
       drop: () => line('Una gota enorme cae sobre el tronco: salpica y empuja a los bichos.', 'cae una gota enorme'),
       unfurled: () => line('Una fronda de helecho termina de desenrollarse.', 'se abre una fronda'),
