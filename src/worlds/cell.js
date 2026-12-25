@@ -20,6 +20,7 @@ import { createMitoFusion } from './cell/mitoFusion.js'
 import { mediumMods, createMediumEffects } from './cell/medium.js'
 import { addTissueNeighbors } from './cell/tissue.js'
 import { createDaughters } from './cell/daughter.js'
+import { lensNDC } from '../render/lens.js'
 
 // MUNDO CÉLULA — un macrófago reptando sobre un sustrato, visto desde arriba.
 //
@@ -651,19 +652,6 @@ export function createCellScene(container, cfg, agentNames = []) {
   let _lx = 0, _ly = 0
   let ptrX = null, ptrY = null // posición del mouse en NDC (null = fuera del canvas)
   function setPointer(x, y) { ptrX = x; ptrY = y }
-  // El lente fisheye desplaza la posición VISUAL del organelo respecto a su NDC
-  // lógico; deshago esa distorsión para que el hover matchee lo que se ve (si no,
-  // hacia el borde el nombre "se pierde" y solo aparece al centro).
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      const rn = Math.hypot(sx, sy) / 0.7071
-      const f = (1 - _fk) + _fk * rn * rn
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
 
   let clock = 0
   let rounding = 0, roundTarget = 0
@@ -1149,7 +1137,7 @@ export function createCellScene(container, cfg, agentNames = []) {
         if (agents[i].group.visible === false) continue
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 4, worldPos[i * 3 + 2]).project(camera)
         if (_proj.z > 1) continue
-        const [vx, vy] = lensNDC(_proj.x, _proj.y) // NDC VISUAL (con el lente)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye) // NDC VISUAL (con el lente)
         const d = Math.hypot(vx - ptrX, vy - ptrY)
         if (d < bestD) { bestD = d; bestI = i; _lx = vx; _ly = vy }
       }

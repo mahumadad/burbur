@@ -8,6 +8,7 @@ import { createNetwork, outgoing } from '../sim/netwire.js'
 import { createSpikes, fire, updateSpikes } from '../sim/spikes.js'
 import { createBrain, updateBrain } from '../sim/brainstate.js'
 import { createRoamers, updateRoamers } from '../sim/wander.js'
+import { lensNDC } from '../render/lens.js'
 
 // MUNDO NEURONA — una microred cortical vista desde arriba. Los somas están
 // FIJOS (spec §3.1): es el único mundo de burbur donde los individuos con nombre
@@ -285,16 +286,6 @@ export function createNeuronScene(container, cfg, agentNames = []) {
   let _lx = 0, _ly = 0
   let ptrX = null, ptrY = null
   function setPointer(x, y) { ptrX = x; ptrY = y }
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      const rnorm = Math.hypot(sx, sy) / 0.7071
-      const f = (1 - _fk) + _fk * rnorm * rnorm
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
 
   let clock = 0
   let lastThrobHz = null // última banda emitida al drone (para no repetir por frame)
@@ -502,7 +493,7 @@ export function createNeuronScene(container, cfg, agentNames = []) {
       for (let i = 0; i < n; i++) {
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 4, worldPos[i * 3 + 2]).project(camera)
         if (_proj.z > 1) continue
-        const [vx, vy] = lensNDC(_proj.x, _proj.y)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye)
         const dd = Math.hypot(vx - ptrX, vy - ptrY)
         if (dd < bestD) { bestD = dd; bestI = i; _lx = vx; _ly = vy }
       }

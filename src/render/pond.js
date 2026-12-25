@@ -14,6 +14,7 @@ import { createFishRender } from './pond/fish.js'
 import { buildKoi, createKoiSchool, swimKoi } from './pond/koi.js'
 import { POND_CENSUS, POND_KOI_NAMES } from '../sim/agents.js'
 import { noise2, fbm } from './noise.js'
+import { lensNDC } from './lens.js'
 
 // Mundo AGUA (pond). Calca el mundo de agua de murmur.living: ISLAS de arena
 // (elipsoides que suben del lecho) flotando en un campo de AGUA azul brillante
@@ -1020,20 +1021,6 @@ export function createPond(container, cfg, agentNames = []) {
   const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3(), _axis = new THREE.Vector3(), _quat = new THREE.Quaternion()
   const _proj = new THREE.Vector3()
   let ptrX = null, ptrY = null, _lx = 0, _ly = 0
-  // El lente fisheye desplaza la posición VISUAL del agente respecto a su NDC
-  // lógico; para que el hover matchee lo que se ve, distorsiono la proyección
-  // igual que el shader del lente (mix(1-k,1,rn²), invertido por iteración).
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      // rn del shader = |cc|/0.7071 con cc = uv-0.5 (max 0.5) → en NDC es |ndc|/1.4142.
-      const rn = Math.hypot(sx, sy) / 1.4142
-      const f = (1 - _fk) + _fk * rn * rn
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
 
   // Wake: pool de ondas que se expanden y desvanecen; se siembran donde un
   // elemento cruza/roza la superficie (agentes cerca del nivel, peces al tope).
@@ -1161,7 +1148,7 @@ export function createPond(container, cfg, agentNames = []) {
         if (worldPos[i * 3 + 1] < lobeTop(worldPos[i * 3], worldPos[i * 3 + 2]) + 0.5) continue
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 3, worldPos[i * 3 + 2]).project(stage.camera)
         if (_proj.z > 1) continue
-        const [vx, vy] = lensNDC(_proj.x, _proj.y) // NDC VISUAL (con el lente)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye) // NDC VISUAL (con el lente)
         const d = Math.hypot(vx - ptrX, vy - ptrY)
         if (d < bestD) { bestD = d; bestI = i; _lx = vx; _ly = vy }
       }

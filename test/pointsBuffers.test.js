@@ -17,6 +17,25 @@ describe('createLineBuffer', () => {
     buf.commit()
     expect(buf.mesh.geometry.drawRange.count).toBe(2)
   })
+  it('sube a la GPU solo el rango usado en ese cuadro', () => {
+    const buf = createLineBuffer(1000, new THREE.LineBasicMaterial())
+    const { position, color } = buf.mesh.geometry.attributes
+    const cuadro = (n) => {
+      buf.begin()
+      for (let i = 0; i < n; i++) buf.push(0, 0, 0, 1, 1, 1, [1, 0, 0], [0, 1, 0])
+      buf.commit()
+    }
+    cuadro(3)
+    expect(position.updateRanges).toEqual([{ start: 0, count: 18 }])
+    expect(color.updateRanges).toEqual([{ start: 0, count: 18 }])
+    cuadro(1)   // sin render de por medio: el rango anterior no se acumula
+    expect(position.updateRanges).toEqual([{ start: 0, count: 6 }])
+    // Vacío: un rango de largo 0 haría que WebGL suba el buffer entero.
+    const version = position.version
+    cuadro(0)
+    expect(position.version).toBe(version)
+    expect(buf.mesh.geometry.drawRange.count).toBe(0)
+  })
 })
 
 describe('createPointCloud', () => {

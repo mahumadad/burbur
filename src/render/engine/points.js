@@ -144,8 +144,14 @@ export function createLineBuffer(maxSegments, material) {
   }
   function commit() {
     geo.setDrawRange(0, cur * 2)
-    geo.attributes.position.needsUpdate = true
-    geo.attributes.color.needsUpdate = true
+    // Se sube solo lo usado (el pool de la red pesa ~7 MB). Con 0 segmentos no
+    // se marca nada: WebGL toma un largo 0 como "el buffer entero".
+    for (const attr of [geo.attributes.position, geo.attributes.color]) {
+      attr.clearUpdateRanges()
+      if (cur === 0) continue
+      attr.addUpdateRange(0, cur * 6)
+      attr.needsUpdate = true
+    }
   }
   return { mesh, begin, push, commit }
 }

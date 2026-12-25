@@ -20,6 +20,7 @@ import { createTreeLife, updateTreeLife, seedMature } from '../sim/treeLife.js'
 // criaturas-luciérnaga (ver más abajo); la tabla de especies de árbol se
 // importa con otro nombre para no chocar.
 import { SPECIES as TREE_SPECIES } from './tree/species.js'
+import { lensNDC } from './lens.js'
 
 // El mundo se construye SOLO con LineSegments (color por vértice) y Points (shader propio).
 // Sin mallas de vegetación, sin texturas, sin bloom: el brillo sale del blending aditivo.
@@ -1388,19 +1389,6 @@ export function createScene(container, cfg, agentNames = []) {
   let _lx = 0, _ly = 0
   let ptrX = null, ptrY = null // posición del mouse en NDC (null = fuera del canvas)
   function setPointer(x, y) { ptrX = x; ptrY = y }
-  // El lente fisheye del post-proceso desplaza la posición VISUAL del agente
-  // respecto a su NDC lógico (nulo al centro, fuerte al borde). Para que el hover
-  // matchee lo que se ve, distorsiono la proyección igual que el shader del lente.
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      const rn = Math.hypot(sx, sy) / 0.7071
-      const f = (1 - _fk) + _fk * rn * rn
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
   let clock = 0
   let snowCover = 0, wet = 0, moveScale = 1, rainShelter = 0
   // Última fenología calculada: la usa `scare()` para saber cuánto follaje/flor
@@ -1653,7 +1641,7 @@ export function createScene(container, cfg, agentNames = []) {
       for (let i = 0; i < n; i++) {
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 4, worldPos[i * 3 + 2]).project(camera)
         if (_proj.z > 1) continue // detrás de la cámara
-        const [vx, vy] = lensNDC(_proj.x, _proj.y) // NDC VISUAL (con el lente)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye) // NDC VISUAL (con el lente)
         const d = Math.hypot(vx - ptrX, vy - ptrY)
         if (d < bestD) { bestD = d; bestI = i; _lx = vx; _ly = vy }
       }
@@ -1677,7 +1665,6 @@ export function createScene(container, cfg, agentNames = []) {
     if (treeEvents.length) predations.push(...treeEvents)
     return predations
   }
-
 
   // "Sacudir" el mundo (shake): dispersa a los individuos hacia afuera con un
   // empujón aleatorio, y manda a los bichos a una flor lejana → estampida breve.

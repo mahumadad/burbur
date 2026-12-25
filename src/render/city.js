@@ -17,6 +17,7 @@ import { SPECIES } from './tree/species.js'
 import { createLitter } from './tree/litter.js'
 import { createTreeFactory } from './tree/index.js'
 import { createTreeLife, updateTreeLife, seedMature } from '../sim/treeLife.js'
+import { lensNDC } from './lens.js'
 
 const rnd = Math.random
 // Selección aleatoria uniforme de un elemento de un arreglo (paletas, colores).
@@ -1716,20 +1717,6 @@ export function createCityScene(container, cfg, agentNames = []) {
   let _lx = 0, _ly = 0
   let ptrX = null, ptrY = null // posición del mouse en NDC (null = fuera del canvas)
   function setPointer(x, y) { ptrX = x; ptrY = y }
-  // El lente fisheye del post-proceso desplaza la posición VISUAL del agente
-  // respecto a su NDC lógico (nulo al centro, fuerte al borde). Para que el hover
-  // matchee lo que se ve, distorsiono la proyección igual que el shader del lente
-  // (mismo puerto que el bosque/estanque/célula, ver `scene.js`).
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      const rn = Math.hypot(sx, sy) / 0.7071
-      const f = (1 - _fk) + _fk * rn * rn
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
 
   // ─── CLIMA: lluvia, nieve y nieve acumulada en techos (`capPos`, llenado
   // por `spawnTower` con la cima de cada edificio colocado) ─────────────────
@@ -1899,7 +1886,7 @@ export function createCityScene(container, cfg, agentNames = []) {
       for (let i = 0; i < n; i++) {
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 4, worldPos[i * 3 + 2]).project(camera)
         if (_proj.z > 1) continue // detrás de la cámara
-        const [vx, vy] = lensNDC(_proj.x, _proj.y) // NDC VISUAL (con el lente)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye) // NDC VISUAL (con el lente)
         const d = Math.hypot(vx - ptrX, vy - ptrY)
         if (d < bestD) { bestD = d; bestI = i; _lx = vx; _ly = vy }
       }
