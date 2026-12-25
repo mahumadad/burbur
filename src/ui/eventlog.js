@@ -36,6 +36,8 @@ const CSS = `
 .pill .lvl i { width: 2px; background: var(--accent, #8fe04a); border-radius: 1px; animation: lvl 0.9s ease-in-out infinite; }
 .pill .lvl i:nth-child(2){ animation-delay: .15s } .pill .lvl i:nth-child(3){ animation-delay: .3s }
 .pill .lvl i:nth-child(4){ animation-delay: .45s }
+/* En el teléfono, el aviso no pasa por debajo del selector de mundos. */
+@media (max-width: 480px) { .pill { max-width: calc(100vw - 244px); box-sizing: border-box; } }
 .pill .tx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @keyframes lvl { 0%,100%{ height: 3px } 50%{ height: 12px } }
 `

@@ -44,3 +44,13 @@ export function resolveStageOptions(opts = {}) {
 export function breatheTargetY(clock, breathe) {
   return breathe.baseY + Math.sin(clock * 0.13) * breathe.ampY
 }
+
+/**
+ * Distancia de cámara según la forma de la pantalla. En vertical el ancho visible
+ * se achica y lo de los costados queda fuera: se compensa alejando la cámara.
+ * @param {number} orbR    distancia pensada para una pantalla ancha
+ * @param {number} aspect  ancho / alto
+ */
+export function portraitOrbit(orbR, aspect) {
+  return orbR * Math.min(1.6, Math.max(1, 0.7 / aspect))
+}

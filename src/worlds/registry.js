@@ -5,6 +5,14 @@ import { createCellScene } from './cell.js'
 import { createFungusScene } from './fungus.js'
 import { createNeuronScene } from './neuron.js'
 import { createTidepool } from '../render/tidepool.js'
+import { createCosmosScene } from './cosmos.js'
+import * as COSMOS from './cosmos/definition.js'
+import { createVentScene } from './vent.js'
+import * as VENT from './vent/definition.js'
+import { createSalarScene } from './salar.js'
+import * as SALAR from './salar/definition.js'
+import { createHiveScene } from './hive.js'
+import * as HIVE from './hive/definition.js'
 import { FOREST_CENSUS, CITY_CENSUS, POND_CENSUS, CELL_CENSUS, FUNGUS_CENSUS, NEURON_CENSUS, TIDEPOOL_CENSUS } from '../sim/agents.js'
 import { CELL_LEXICON, FUNGUS_LEXICON, NEURON_LEXICON, TIDEPOOL_LEXICON } from '../sim/narrator.js'
 import { FOREST_PROFILE, CELL_PROFILE, FUNGUS_PROFILE, NEURON_PROFILE, TIDEPOOL_PROFILE } from '../sim/ecosystem.js'
@@ -123,6 +131,48 @@ export const WORLDS = [
     // bentos que camina. Así el censo no le pone "estrella de sol" a un pez.
     slotClass: (i) => (i < 2 ? 'predator' : i < 14 ? 'fish' : 'benthos'),
     build: (container, cfg, names) => createTidepool(container, cfg, names),
+  },
+  // Cosmos: un sistema solar joven visto desde arriba. La "hora" es la fase
+  // orbital; el "clima", el viento estelar; la "estación", la edad del sistema.
+  {
+    id: 'cosmos', label: 'Star system', name: 'Cosmos', accent: '#8f9bff', ready: true,
+    census: COSMOS.CENSUS, lexicon: COSMOS.LEXICON, ecosystem: COSMOS.PROFILE,
+    hud: { time: 'FASE ORBITAL', weather: 'VIENTO', season: 'EDAD' },
+    // `crow: false`: al agitar no grazna nadie. `pulse01`: sus notas llegan en
+    // 0..1 (radio orbital) y el host las reparte por toda la escala.
+    audio: { rain: false, insects: false, owl: false, crow: false, pulse01: true },
+    slotClass: COSMOS.slotClass,
+    build: (container, cfg, names) => createCosmosScene(container, cfg, names),
+  },
+  // Fumarola: una fuente hidrotermal a 2.500 m, sin sol. La "hora" es el pulso
+  // de la fuente; el "clima", la corriente de fondo; la "estación", su edad.
+  {
+    id: 'vent', label: 'Vent ecosystem', name: 'Fumarola', accent: '#ff5a36', ready: true,
+    census: VENT.CENSUS, lexicon: VENT.LEXICON, ecosystem: VENT.PROFILE,
+    hud: { time: 'PULSO', weather: 'CORRIENTE', season: 'FUENTE' },
+    audio: { rain: false, insects: false, owl: false, crow: false, pulse01: true },
+    slotClass: VENT.slotClass,
+    build: (container, cfg, names) => createVentScene(container, cfg, names),
+  },
+  // Salar: el altiplano chileno a 4.000 m, con flamencos. La "estación" es seca
+  // o húmeda; con el invierno altiplánico el salar se inunda y se vuelve espejo.
+  {
+    id: 'salar', label: 'Salt flat ecosystem', name: 'Salar', accent: '#f4e3d0', ready: true,
+    census: SALAR.CENSUS, lexicon: SALAR.LEXICON, ecosystem: SALAR.PROFILE,
+    hud: { time: 'HORA', weather: 'CLIMA', season: 'ESTACIÓN' },
+    audio: { rain: true, insects: false, owl: false, crow: false, pulse01: true, coldStorm: 'tormenta eléctrica' },
+    slotClass: SALAR.slotClass,
+    build: (container, cfg, names) => createSalarScene(container, cfg, names),
+  },
+  // Colmena: un panal visto de frente, a oscuras. La danza de las abejas apunta a
+  // las flores según la hora; la "estación" es la floración.
+  {
+    id: 'hive', label: 'Hive ecosystem', name: 'Colmena', accent: '#ffd23f', ready: true,
+    census: HIVE.CENSUS, lexicon: HIVE.LEXICON, ecosystem: HIVE.PROFILE,
+    hud: { time: 'HORA', weather: 'CLIMA', season: 'FLORACIÓN' },
+    audio: { rain: true, insects: false, owl: false, crow: false, pulse01: true },
+    slotClass: HIVE.slotClass,
+    build: (container, cfg, names) => createHiveScene(container, cfg, names),
   },
 ]
 

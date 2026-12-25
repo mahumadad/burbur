@@ -5,7 +5,7 @@ escenario concreto sin esperar a que el reloj del mundo dé la vuelta. Los flags
 se combinan entre sí y aceptan alias en inglés y español. Se aplican al recargar
 la página.
 
-> El reloj es el mismo para los siete mundos, pero cada uno lo lee distinto (hora
+> El reloj es el mismo para los once mundos, pero cada uno lo lee distinto (hora
 > del día / ritmo de la célula / etapa de sueño / ciclo de humedad). Por eso
 > `weather` y `phase` usan un **vocabulario distinto por mundo** (ver más abajo),
 > mientras que los knobs numéricos (`temperatura`, `rain`, `wind`…) valen en todos.
@@ -97,6 +97,47 @@ suyos; un clima que no existe en el mundo activo se ignora.
 | `resaca` | 0.25 | 0.45 | −1 | 0.55 |
 | `temporal` | 1.00 | 0.60 | −3 | 0.70 |
 
+**Cosmos** (el "clima" es el viento estelar)
+
+| `weather=` | lluvia (viento) | tensión | Δtemp | niebla (polvo) |
+|---|---|---|---|---|
+| `calma` | 0.00 | 0.05 | 0 | 0.02 |
+| `brisa estelar` | 0.15 | 0.15 | +1 | 0.03 |
+| `llamarada` | 0.45 | 0.50 | +7 | 0.03 |
+| `tormenta magnética` | 0.60 | 0.60 | +3 | 0.04 |
+| `nube de polvo` | 0.10 | 0.25 | −5 | 0.10 |
+
+**Fumarola** (el "clima" es la corriente de fondo)
+
+| `weather=` | lluvia (partículas) | tensión | Δtemp | niebla (turbidez) |
+|---|---|---|---|---|
+| `calma` | 0.20 | 0.05 | 0 | 0.05 |
+| `corriente` | 0.30 | 0.18 | −4 | 0.05 |
+| `nevada marina` | 0.90 | 0.10 | −2 | 0.10 |
+| `pluma densa` | 0.15 | 0.35 | +8 | 0.50 |
+| `temblor` | 0.40 | 0.75 | +5 | 0.30 |
+
+**Salar** (el "clima" es el tiempo del altiplano)
+
+| `weather=` | lluvia | tensión | Δtemp | niebla |
+|---|---|---|---|---|
+| `despejado` | 0.00 | 0.05 | 0 | 0.02 |
+| `viento blanco` | 0.10 | 0.55 | −2 | 0.55 |
+| `camanchaca` | 0.02 | 0.20 | −1 | 0.75 |
+| `tormenta eléctrica` | 0.70 | 0.65 | −1 | 0.25 |
+| `invierno altiplánico` | 0.90 | 0.30 | 0 | 0.35 |
+| `nevada` | 0.15 | 0.35 | −2 | 0.50 |
+
+**Colmena** (el "clima" es el tiempo de afuera)
+
+| `weather=` | lluvia | tensión | Δtemp | niebla |
+|---|---|---|---|---|
+| `soleado` | 0.00 | 0.05 | +1 | 0.05 |
+| `nublado` | 0.00 | 0.12 | −2 | 0.20 |
+| `lluvia` | 1.00 | 0.28 | −4 | 0.50 |
+| `ola de calor` | 0.00 | 0.55 | +11 | 0.20 |
+| `frío` | 0.00 | 0.38 | −12 | 0.30 |
+
 ---
 
 ## Variables de texto: `phase` (`hora`, `fase`)
@@ -119,6 +160,21 @@ cualquier mundo sin saber el nombre).
 | 9 | `afternoon` | `cytokine secretion` | `REM` | `frescor` | `pleamar del anochecer` |
 | 10 | `golden hour` | `efferocytosis` | `REM burst` | `anochecer` | `vaciante nocturna` |
 | 11 | `dusk` | `recovery` | `waking` | `relente` | `madrugada` |
+
+| # | Cosmos | Fumarola | Salar | Colmena |
+|---|---|---|---|---|
+| 0 | `periastro` | `boca en calma` | `noche helada` | `medianoche` |
+| 1 | `salida del periastro` | `primer latido` | `madrugada` | `madrugada` |
+| 2 | `primera cuadratura` | `presión en alza` | `alba` | `antes del alba` |
+| 3 | `alejamiento` | `primer hervor` | `salida del sol` | `amanecer` |
+| 4 | `arco exterior` | `chorro` | `mañana` | `mañana` |
+| 5 | `víspera del apoastro` | `chorro pleno` | `media mañana` | `media mañana` |
+| 6 | `apoastro` | `derrame` | `mediodía` | `mediodía` |
+| 7 | `regreso lento` | `reflujo` | `sol de la tarde` | `primera tarde` |
+| 8 | `arco de vuelta` | `enfriamiento` | `tarde ventosa` | `media tarde` |
+| 9 | `segunda cuadratura` | `goteo mineral` | `atardecer` | `atardecer` |
+| 10 | `caída hacia la estrella` | `silencio tibio` | `crepúsculo` | `anochecer` |
+| 11 | `víspera del periastro` | `víspera del latido` | `noche estrellada` | `noche cerrada` |
 
 ---
 

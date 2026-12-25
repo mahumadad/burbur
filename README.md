@@ -1,8 +1,9 @@
 # burbur
 
 **Living aerial-view worlds, entirely procedural, in the browser.**
-Seven little worlds that breathe — a forest, a lagoon, a city, a cell, a fungal
-colony, a cortical network and a tide pool — each with its own day, weather,
+Eleven little worlds that breathe — a forest, a lagoon, a city, a cell, a fungal
+colony, a cortical network, a tide pool, a planetary system, a hydrothermal vent,
+a high-Andean salt flat and a beehive — each with its own day, weather,
 fauna, events and synthesized soundscape. Nothing is a pre-made model or
 texture: every blade of grass, every ripple, every call and every drone is
 generated from math at runtime.
@@ -12,12 +13,12 @@ generated from math at runtime.
 > **A homage, not a copy.** burbur is an independent, open-source tribute to the
 > feeling of [murmur.living](https://murmur.living). It is **not affiliated with
 > murmur** and contains **none of its code or assets** — everything here was
-> written from scratch. The name, the seven worlds, the Chilean fauna, the cell /
+> written from scratch. The name, the eleven worlds, the Chilean fauna, the cell /
 > fungus / neuron worlds and all the sound are original to this project.
 
 ---
 
-## The seven worlds
+## The eleven worlds
 
 | | World | What lives there |
 |---|---|---|
@@ -28,6 +29,10 @@ generated from math at runtime.
 | 🍄 | **Micelio** (mycelium) | A *Pleurotus* colony foraging a decaying log, trapping nematodes, fruiting |
 | ⚛️ | **Neurona** (neuron) | A cortical microcircuit: pyramidal cells, interneurons, spikes and slow waves |
 | 🌊 | **Poza** (tidepool) | A Chilean rocky-shore tide pool seen from *underwater*: sea stars stalking mussels, anemones opening with the tide, a diving otter |
+| ☄️ | **Cosmos** (cosmos) | A young planetary system: tilted, off-centre orbits, comets with ion and dust tails, eclipses, captures, the Southern Cross |
+| 🌋 | **Fumarola** (vent) | Black smokers 2,500 m down: tubeworms, yeti crabs, chimneys that grow and collapse |
+| 🦩 | **Salar** (salar) | An Atacama salt flat: flamingos marching in step, vicuñas, a hunting fox, geysers |
+| 🐝 | **Colmena** (hive) | A comb seen face-on: the queen laying, larvae growing cell by cell, waggle dances that point at the flowers, wasp raids that cost lives |
 
 Each world runs the **same clock** but reads it differently: in the forest the
 clock is the hour of the day; in the cell it is the cell cycle; in the neuron it
@@ -86,7 +91,7 @@ Tone) so it can be unit-tested. The interesting ones:
 
 ### 3. World adapters (`src/worlds/registry.js`)
 
-The registry is where a generic engine becomes seven specific worlds. Each entry
+The registry is where a generic engine becomes eleven specific worlds. Each entry
 is an **adapter**: it declares the world's `build()` function, its **census**
 (who lives there, `src/sim/agents.js`), its **ecosystem profile** (how the
 shared clock and weather are re-interpreted — `src/sim/ecosystem.js`), its audio

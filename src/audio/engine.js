@@ -1,3 +1,4 @@
+import { extraVoice } from './voices.js'
 import * as Tone from 'tone'
 import { flashToFreq } from './scale.js'
 import { createFaunaSamples } from './samples.js'
@@ -232,7 +233,17 @@ export async function createAudio(cfg) {
     faunaPan.pan.value = PAN[dir] ?? 0
     const t = Tone.now()
     const n = name.toLowerCase()
-    if (type === 'flying_animal') {
+    const extra = extraVoice(type)
+    if (extra) {
+      if (extra === 'tone') chirp(196 + rand() * 60, 196, 0.5, t)
+      else if (extra === 'shimmer') { for (let k = 0; k < 4; k++) chirp(2400 - k * 320, 2200 - k * 320, 0.09, t + k * 0.07) }
+      else if (extra === 'tick') tick(1500 + rand() * 700)
+      else if (extra === 'bloop') bloop(150 + rand() * 90, t)
+      else if (extra === 'honk') { caw(t, 0.12); caw(t + 0.2, 0.1) }
+      else if (extra === 'chirp') chirp(1500, 1900 + rand() * 300, 0.07, t)
+      else if (extra === 'step') { thud.triggerAttackRelease(55 + rand() * 25, 0.14, t); rustleEnv.triggerAttackRelease(0.1, t + 0.02) }
+      else if (extra === 'buzz') buzzEnv.triggerAttackRelease(0.16, t)
+    } else if (type === 'flying_animal') {
       if (/owl|nightjar|tucúquere|tucuquere|lechuza|concón|concon/.test(n)) { hoot(260 + rand() * 60, 0.35, t); hoot(240, 0.4, t + 0.5) }
       else if (/crow|jay|magpie|rook|raven|tiuque|jote|traro|tordo/.test(n)) { const reps = 1 + ((rand() * 3) | 0); for (let k = 0; k <= reps; k++) caw(t + k * (0.22 + rand() * 0.1), 0.14 + rand() * 0.06) }
       else if (/dove|cuckoo|pigeon|torcaza|tórtola|tortola/.test(n)) { chirp(520, 470, 0.18, t); chirp(430, 410, 0.22, t + 0.26) }

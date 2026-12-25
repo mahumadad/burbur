@@ -27,12 +27,12 @@ const overlay = document.getElementById('overlay')
 const app = document.getElementById('app')
 let running = false
 
-// La semilla de la puerta late en los colores de los 7 mundos que hay adentro
+// La semilla de la puerta late en los colores de los mundos que hay adentro
 // (acentos del registry), pasando suave de uno al otro — un guiño a lo que espera.
 const seedEl = document.querySelector('.seed')
 let seedTimer = null
 if (seedEl) {
-  const accents = ['#b6d184', '#aacdff', '#fab75e', '#c9a6ff', '#f2a0c8', '#9cc47a', '#5bd6c4']
+  const accents = WORLDS.map((w) => w.accent)
   let ci = 0
   seedEl.style.color = accents[0]
   seedTimer = setInterval(() => { seedEl.style.color = accents[ci = (ci + 1) % accents.length] }, 3200)
@@ -127,7 +127,7 @@ async function start() {
     // En la neurona la sacudida es un SHOCK terapéutico: el traqueteo hace de
     // choque y no va el graznido de alarma (no pega dentro de un cerebro).
     const neuron = world && world.def.id === 'neuron'
-    if (!neuron) audio.fauna('flying_animal', 'all around', 'crow') // graznido de alarma
+    if (!neuron && world?.def.audio?.crow !== false) audio.fauna('flying_animal', 'all around', 'crow') // graznido de alarma
     if (lastEco) {
       const ev = neuron
         ? { type: 'conflict', kind: 'shock', log: 'Un shock recorre la red: se reinicia y se calma.', short: 'shock · reset' }
@@ -199,8 +199,9 @@ async function start() {
     const ax = world.def.audio || {}
     // Tormenta: relámpagos y truenos cuando llueve (más con lluvia fuerte).
     // NO cuando hace frío suficiente para nevar (nada de "thundersnow"), ni en
-    // mundos sin lluvia (interior).
-    if (ax.rain !== false && eco.rain > 0.3 && eco.temperature > -3) {
+    // mundos sin lluvia (interior). `coldStorm` nombra el clima que truena aunque
+    // hiele: la tormenta eléctrica del altiplano.
+    if (ax.rain !== false && eco.rain > 0.3 && (eco.temperature > -3 || ax.coldStorm === eco.weather)) {
       lightningCooldown -= dt
       if (lightningCooldown <= 0 && Math.random() < 1.1 * dt * eco.rain) {
         lightningCooldown = 2.5 + Math.random() * 5
@@ -250,7 +251,7 @@ async function start() {
       for (const p of predations) {
         // El pulso de ATP es sonido puro (el latido del consumo): no se narra.
         if (p.type === 'pulse') {
-          if (pulseTokens >= 1) { pulseTokens -= 1; audio.triggerFlash(p.y, 0.5) }
+          if (pulseTokens >= 1) { pulseTokens -= 1; audio.triggerFlash(ax.pulse01 ? (p.y * 2 - 1) * CONFIG.fireflies.bounds.y : p.y, 0.5) }
           continue
         }
         // Spike de la neurona: un click seco, con su propio bucket (más denso).
@@ -265,7 +266,7 @@ async function start() {
         const agent = p.agent ?? who?.name
         const agentType = p.agentType ?? who?.type
         if (!agent && !p.kind) continue // solo se descarta lo vacío de verdad
-        const ev = { type: p.type ?? 'conflict', agent, agentIdx: idx, dir: p.dir, kind: p.kind }
+        const ev = { type: p.type ?? 'conflict', agent, agentIdx: idx, dir: p.dir, kind: p.kind, lost: p.lost, target: p.target }
         const text = narrate({ ...ev, agentType },
           { phase: eco.phase, weather: eco.weather }, undefined, world.def.lexicon)
         eventLog.push({ ...ev, agentType, ...text }, label)

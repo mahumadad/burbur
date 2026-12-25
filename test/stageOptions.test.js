@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { STAGE_DEFAULTS, resolveStageOptions, breatheTargetY } from '../src/render/stageOptions.js'
+import { STAGE_DEFAULTS, resolveStageOptions, breatheTargetY, portraitOrbit } from '../src/render/stageOptions.js'
 
 describe('STAGE_DEFAULTS', () => {
   // Estos son los valores HARDCODEADOS que tenía stage.js antes de parametrizarlo.
@@ -62,5 +62,21 @@ describe('breatheTargetY', () => {
       expect(y).toBeGreaterThanOrEqual(11.5 - 1e-9)
       expect(y).toBeLessThanOrEqual(12.5 + 1e-9)
     }
+  })
+})
+
+describe('portraitOrbit: distancia de cámara en pantallas verticales', () => {
+  it('no cambia la distancia en pantallas anchas o cuadradas', () => {
+    expect(portraitOrbit(102, 1.6)).toBe(102)
+    expect(portraitOrbit(102, 1)).toBe(102)
+  })
+  it('se aleja en vertical lo justo para que entren las órbitas exteriores', () => {
+    // A 390×844 el contenido llegaba a |x| ≈ 1,5: hace falta alejarse ~1,5 veces.
+    const r = portraitOrbit(102, 390 / 844) / 102
+    expect(r).toBeGreaterThan(1.45)
+    expect(r).toBeLessThan(1.6)
+  })
+  it('tiene tope para pantallas extremas', () => {
+    expect(portraitOrbit(102, 0.1)).toBeCloseTo(102 * 1.6, 9)
   })
 })

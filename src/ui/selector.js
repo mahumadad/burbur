@@ -1,4 +1,4 @@
-// Selector de mundo en GRILLA 3×2 abajo a la izquierda (pensado para mobile,
+// Selector de mundo en GRILLA de 4 columnas abajo a la izquierda (pensado para mobile,
 // estilo murmur.living): una tarjeta redondeada por bioma con un "blob" de su
 // color de acento, y abajo una barra ancha de AGITAR. Click → cambia de mundo /
 // sacude. El nombre del mundo aparece ENCIMA de la tarjeta al pasar el mouse
@@ -12,6 +12,11 @@ const SHAPES = {
   cell: '<polygon points="12,2.8 19.9,7.4 19.9,16.6 12,21.2 4.1,16.6 4.1,7.4"/>',        // hexágono
   fungus: '<path d="M3.4 11.5a8.6 6.2 0 0 1 17.2 0z"/><rect x="9.8" y="11.5" width="4.4" height="8.4" rx="1.8"/>', // hongo
   neuron: '<circle cx="12" cy="12" r="3.4"/><circle cx="5" cy="6" r="1.7"/><circle cx="19" cy="7" r="1.7"/><circle cx="18.5" cy="18" r="1.7"/><circle cx="5.5" cy="17.5" r="1.7"/>', // red/neurona
+  tidepool: '<path d="M3 9.5c3-3 6-3 9 0s6 3 9 0v3.4c-3 3-6 3-9 0s-6-3-9 0z"/><circle cx="8" cy="18.4" r="1.7"/><circle cx="14.5" cy="19" r="1.2"/>', // ola y burbujas
+  cosmos: '<circle cx="15.8" cy="8.2" r="4.2"/><path d="M12.6 9.6 3.4 20.6l11-7.8z"/>',      // cometa
+  vent: '<path d="M6 21l3-10.5h6L18 21z"/><circle cx="10.4" cy="7.4" r="2"/><circle cx="14" cy="4.4" r="2.5"/>', // chimenea
+  salar: '<path d="M12 3.4l5 2.9v5.7l-5 2.9-5-2.9V6.3z"/><rect x="3.5" y="17.4" width="17" height="2.6" rx="1.3"/>', // cristal de sal
+  hive: '<path d="M7.8 3.6h5l2.5 4.3-2.5 4.3h-5L5.3 7.9zM13.6 12.3h5l2.5 4.3-2.5 4.3h-5l-2.5-4.3z"/>', // dos celdas
 }
 const shapeFor = (id) => SHAPES[id] || '<circle cx="12" cy="12" r="8.2"/>'
 // Icono de AGITAR: rombo con dos arcos de vibración (guiño al shake de murmur).
@@ -22,7 +27,7 @@ const SHAKE_SVG =
 const CSS = `
 .wsel {
   position: fixed; left: 12px; bottom: 14px; z-index: 20;
-  display: grid; grid-template-columns: repeat(3, 46px); gap: 8px; user-select: none;
+  display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; user-select: none;
 }
 .wsel .shk { grid-column: 1 / -1; width: auto; height: 40px; }
 .wsel button {
