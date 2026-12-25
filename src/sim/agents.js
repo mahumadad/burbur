@@ -306,7 +306,7 @@ export const CITY_CENSUS = [
  * Construye el censo del mundo y asigna identidad a los agentes VISIBLES.
  * Devuelve { census, visible } donde `visible[i]` = { name, type, idx, memory, state }.
  */
-export function createCensus(source, visibleCount, rand = Math.random, isAerial = null, slotClass = null) {
+export function createCensus(source, visibleCount, rand = Math.random, isAerial = null, slotClass = null, unique = false) {
   const census = source.map((a) => ({ ...a, memory: [], state: 'move' }))
   // A cada agente visible se le da una identidad del censo (para la etiqueta al
   // pasar el mouse y para las interacciones). Se prefieren tipos que "se mueven":
@@ -330,10 +330,20 @@ export function createCensus(source, visibleCount, rand = Math.random, isAerial 
     } else {
       pool = split ? (isAerial(i) ? fliers : walkers) : movers
     }
-    const src = pool[(rand() * pool.length) | 0]
+    // Con `unique` nadie repite nombre, mientras alcancen los del censo.
+    const fresh = unique ? pool.filter((a) => !visible.some((v) => v.name === a.name)) : pool
+    const from = fresh.length ? fresh : pool
+    const src = from[(rand() * from.length) | 0]
     visible.push({ name: src.name, type: src.type, idx: i, memory: [], state: 'move' })
   }
   return { census, visible }
+}
+
+/** El mismo censo, sin los individuos que no están en escena: queda el paisaje y
+ *  los visibles. Para un registro que cuenta lo que cada uno está haciendo. */
+export function castOf(pop) {
+  const present = new Set(pop.visible.map((v) => v.type))
+  return { ...pop, census: [...pop.census.filter((a) => !present.has(a.type)), ...pop.visible] }
 }
 
 // ─── COMPORTAMIENTO GENERAL (tendencias de actividad por hora y clima) ──────

@@ -4,7 +4,7 @@ import { createSwarm, updateSwarm, attract, perturbPhases } from './sim/fireflie
 import { createAmbient } from './sim/ambient.js'
 import { createEcosystem } from './sim/ecosystem.js'
 import { parseFijos } from './sim/urlFijos.js'
-import { createCensus } from './sim/agents.js'
+import { createCensus, castOf } from './sim/agents.js'
 import { createEventEngine } from './sim/events.js'
 import { narrate } from './sim/narrator.js'
 import { WORLDS, worldById } from './worlds/registry.js'
@@ -89,12 +89,14 @@ async function start() {
     // aves. Sin declararlo, el censo asigna como siempre.
     const pop = createCensus(def.census, CONFIG.fireflies.count, undefined,
       def.aerial ? (i) => def.aerial(i, CONFIG) : null,
-      def.slotClass ? (i) => def.slotClass(i, CONFIG) : null)
+      def.slotClass ? (i) => def.slotClass(i, CONFIG) : null, def.uniqueNames)
     // El vocabulario del mundo (fases y climas) cambia con el mundo; el reloj no.
     ecosystem.setProfile(def.ecosystem)
     const scene = def.build(app, CONFIG, pop.visible.map((v) => v.name))
-    // Cada mundo narra con su propio vocabulario; sin léxico, el del bosque.
-    const events = createEventEngine(pop, { ...CONFIG.events, lexicon: def.lexicon })
+    // Cada mundo narra con su propio vocabulario; sin léxico, el del bosque. Una
+    // escena puede traer el suyo, atado a lo que hacen sus individuos.
+    const lexicon = scene.lexicon ?? def.lexicon
+    const events = createEventEngine(scene.lexicon ? castOf(pop) : pop, { ...CONFIG.events, lexicon })
     applyAccent(def.accent)
     // El panel ECOSISTEMA se adapta al mundo (la célula oculta la estación, etc.).
     hud.setWorld(def.hud)
@@ -104,7 +106,7 @@ async function start() {
     // apaga: es lo que `setWind` modula, y bajo el agua eso es la corriente.
     const ax0 = def.audio || {}
     audio.setWeatherBed(ax0.rain !== false || ax0.surf === true)
-    return { def, swarm, pop, scene, events }
+    return { def, swarm, pop, scene, events, lexicon }
   }
   function switchWorld(id) {
     if (world && world.def.id === id) return
@@ -204,7 +206,7 @@ async function start() {
     // NO cuando hace frío suficiente para nevar (nada de "thundersnow"), ni en
     // mundos sin lluvia (interior). `coldStorm` nombra el clima que truena aunque
     // hiele: la tormenta eléctrica del altiplano.
-    if (ax.rain !== false && eco.rain > 0.3 && (eco.temperature > -3 || ax.coldStorm === eco.weather)) {
+    if (ax.rain !== false && eco.rain > (ax.thunderFrom ?? 0.3) && (eco.temperature > -3 || ax.coldStorm === eco.weather)) {
       lightningCooldown -= dt
       if (lightningCooldown <= 0 && Math.random() < 1.1 * dt * eco.rain) {
         lightningCooldown = 2.5 + Math.random() * 5
@@ -271,7 +273,7 @@ async function start() {
         if (!agent && !p.kind) continue // solo se descarta lo vacío de verdad
         const ev = { type: p.type ?? 'conflict', agent, agentIdx: idx, dir: p.dir, kind: p.kind, lost: p.lost, target: p.target }
         const text = narrate({ ...ev, agentType },
-          { phase: eco.phase, weather: eco.weather }, undefined, world.def.lexicon)
+          { phase: eco.phase, weather: eco.weather }, undefined, world.lexicon)
         eventLog.push({ ...ev, agentType, ...text }, label)
         if (agentType) audio.fauna(agentType, p.dir, agent)
       }

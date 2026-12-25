@@ -17,6 +17,7 @@ const SHAPES = {
   vent: '<path d="M6 21l3-10.5h6L18 21z"/><circle cx="10.4" cy="7.4" r="2"/><circle cx="14" cy="4.4" r="2.5"/>', // chimenea
   salar: '<path d="M12 3.4l5 2.9v5.7l-5 2.9-5-2.9V6.3z"/><rect x="3.5" y="17.4" width="17" height="2.6" rx="1.3"/>', // cristal de sal
   hive: '<path d="M7.8 3.6h5l2.5 4.3-2.5 4.3h-5L5.3 7.9zM13.6 12.3h5l2.5 4.3-2.5 4.3h-5l-2.5-4.3z"/>', // dos celdas
+  moss: '<path d="M12.9 21v-7.4a4.9 4.9 0 1 0-4.7-6.5 3.2 3.2 0 0 0 5 3.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M11.6 20.4c-3.6.3-6-1.3-7-4.4 3.7-.3 6.3 1.2 7 4.4zM14.2 20.4c3.2.3 5.3-1.1 6.2-3.9-3.3-.3-5.6 1.1-6.2 3.9z"/>', // báculo de helecho
 }
 const shapeFor = (id) => SHAPES[id] || '<circle cx="12" cy="12" r="8.2"/>'
 // Icono de AGITAR: rombo con dos arcos de vibración (guiño al shake de murmur).

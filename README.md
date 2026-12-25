@@ -1,9 +1,9 @@
 # burbur
 
 **Living aerial-view worlds, entirely procedural, in the browser.**
-Eleven little worlds that breathe — a forest, a lagoon, a city, a cell, a fungal
+Twelve little worlds that breathe — a forest, a lagoon, a city, a cell, a fungal
 colony, a cortical network, a tide pool, a planetary system, a hydrothermal vent,
-a high-Andean salt flat and a beehive — each with its own day, weather,
+a high-Andean salt flat, a beehive and a millimetre-scale moss forest — each with its own day, weather,
 fauna, events and synthesized soundscape. Nothing is a pre-made model or
 texture: every blade of grass, every ripple, every call and every drone is
 generated from math at runtime.
@@ -13,12 +13,12 @@ generated from math at runtime.
 > **A homage, not a copy.** burbur is an independent, open-source tribute to the
 > feeling of [murmur.living](https://murmur.living). It is **not affiliated with
 > murmur** and contains **none of its code or assets** — everything here was
-> written from scratch. The name, the eleven worlds, the Chilean fauna, the cell /
+> written from scratch. The name, the twelve worlds, the Chilean fauna, the cell /
 > fungus / neuron worlds and all the sound are original to this project.
 
 ---
 
-## The eleven worlds
+## The twelve worlds
 
 | | World | What lives there |
 |---|---|---|
@@ -33,6 +33,7 @@ generated from math at runtime.
 | 🌋 | **Fumarola** (vent) | Black smokers 2,500 m down: tubeworms, yeti crabs, chimneys that grow and collapse |
 | 🦩 | **Salar** (salar) | An Atacama salt flat: flamingos marching in step, vicuñas, a hunting fox, geysers |
 | 🐝 | **Colmena** (hive) | A comb seen face-on: the queen laying, larvae growing cell by cell, waggle dances that point at the flowers, wasp raids that cost lives |
+| 🌿 | **Musgo** (moss) | A Valdivian rainforest at millimetre scale: moss that browns and reopens with each drop, tardigrades drying into tuns, fern sporangia firing like catapults |
 
 Each world runs the **same clock** but reads it differently: in the forest the
 clock is the hour of the day; in the cell it is the cell cycle; in the neuron it
@@ -86,12 +87,17 @@ Tone) so it can be unit-tested. The interesting ones:
 - **The neuron**: **spiking** units (`spikes.js`), **synaptic** transmission
   (`synapse.js`), a **brain-state** driver with neuromodulators and slow-wave /
   spindle dynamics (`brainstate.js`), wired by `netwire.js`.
+- **The moss**: water spreads by **capillarity** — nonlinear diffusion, so every
+  drop advances as a front (`moisture.js`) — and everything hangs from it: fronds
+  uncoiling from an Archimedean spiral (`frond.js`), sporangia that fire **only
+  while drying** (`sporangium.js`), and tardigrades, rotifers, springtails and
+  velvet mites (`mossFauna.js`).
 - **Trees**: seasonal **phenology** (`phenology.js`, `treeLife.js`) — buds, leaf
   and blossom growth, autumn colour, and leaf-fall driven by rain and wind.
 
 ### 3. World adapters (`src/worlds/registry.js`)
 
-The registry is where a generic engine becomes eleven specific worlds. Each entry
+The registry is where a generic engine becomes twelve specific worlds. Each entry
 is an **adapter**: it declares the world's `build()` function, its **census**
 (who lives there, `src/sim/agents.js`), its **ecosystem profile** (how the
 shared clock and weather are re-interpreted — `src/sim/ecosystem.js`), its audio

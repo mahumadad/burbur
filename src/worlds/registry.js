@@ -13,6 +13,8 @@ import { createSalarScene } from './salar.js'
 import * as SALAR from './salar/definition.js'
 import { createHiveScene } from './hive.js'
 import * as HIVE from './hive/definition.js'
+import { createMossScene } from './moss.js'
+import * as MOSS from './moss/definition.js'
 import { FOREST_CENSUS, CITY_CENSUS, POND_CENSUS, CELL_CENSUS, FUNGUS_CENSUS, NEURON_CENSUS, TIDEPOOL_CENSUS } from '../sim/agents.js'
 import { CELL_LEXICON, FUNGUS_LEXICON, NEURON_LEXICON, TIDEPOOL_LEXICON } from '../sim/narrator.js'
 import { FOREST_PROFILE, CELL_PROFILE, FUNGUS_PROFILE, NEURON_PROFILE, TIDEPOOL_PROFILE } from '../sim/ecosystem.js'
@@ -173,6 +175,17 @@ export const WORLDS = [
     audio: { rain: true, insects: false, owl: false, crow: false, pulse01: true },
     slotClass: HIVE.slotClass,
     build: (container, cfg, names) => createHiveScene(container, cfg, names),
+  },
+  // Musgo: un bosque valdiviano a escala de milímetros. El agua lo mueve todo;
+  // la "estación" dice cuánto brota, esporula o se seca.
+  {
+    id: 'moss', label: 'Moss ecosystem', name: 'Musgo', accent: '#3fdc6a', ready: true,
+    census: MOSS.CENSUS, lexicon: MOSS.LEXICON, ecosystem: MOSS.PROFILE,
+    hud: { time: 'LUZ', weather: 'CLIMA', season: 'ESTACIÓN' },
+    // Sin grillos (a esta escala no pegan) y sin truenos con la llovizna.
+    audio: { rain: true, insects: false, owl: false, crow: false, pulse01: true, thunderFrom: 0.6 },
+    slotClass: MOSS.slotClass, uniqueNames: true,
+    build: (container, cfg, names) => createMossScene(container, cfg, names),
   },
 ]
 
