@@ -72,6 +72,25 @@ describe('léxico y censo de la CLÍNICA', () => {
     expect(lines[3]).toMatch(/fénix/)
     expect(lines[4]).toMatch(/abeja/)
   })
+  it('cada espíritu, ángel y humo se cuenta con su frase, y el paciente según cómo quedó', () => {
+    const say = (kind, target, mode) => narrate({ type: 'moment', kind, target, mode }, ctx, () => 0.5, LEXICON).log
+    const lists = [['spirit', Object.keys(CONFIG.spirits.forms)], ['enter', [...Object.keys(CONFIG.spirits.forms), 'brasa', 'flores']], ['gift', ['oro', 'siembra', 'florece']], ['angel', Object.keys(CONFIG.angels.forms)], ['smoke', Object.keys(CONFIG.smoke.kinds)]]
+    for (const [kind, targets] of lists) {
+      const lines = targets.map((t) => say(kind, t))
+      expect(new Set(lines).size, kind).toBe(targets.length)
+      for (const l of lines) expect(l).not.toBe(say(kind, 'nadie'))
+    }
+    expect(say('enter', 'boa', 'oro')).toMatch(/oro/)
+    expect(say('enter', 'boa', 'colores')).toMatch(/colores/)
+  })
+  it('los maestros son doctores, doctorcitos y princesas, sin nombres de plantas', () => {
+    const names = CENSUS.filter((c) => c.type === 'doctor').map((c) => c.name)
+    for (const n of names) {
+      expect(n).toMatch(/^(doctor|doctora|doctorcito|doctorcita|princesa) /)
+      expect(n).not.toMatch(/ayahuasca|tabaco|chacruna|ajo|sacha|lupuna|sanango|ayahuma|tangarana|toé|huasca/i)
+    }
+    for (const title of ['doctor ', 'doctorcito ', 'princesa ']) expect(names.some((n) => n.startsWith(title))).toBe(true)
+  })
   it('lo que tiene un verbo en singular tiene nombre en singular', () => {
     for (const { name } of CENSUS) expect(name).not.toMatch(/^(los|las) /)
   })
@@ -216,6 +235,97 @@ describe('escena de la CLÍNICA', () => {
     for (let i = 0; i < 560; i++) { world.update(swarm, 0.05, eco); top = Math.max(top, eco.trance); expect(eco.trance).toBeLessThanOrEqual(1) }
     expect(state.purging).toBe(true)
     expect(top).toBeGreaterThan(calm + 0.4)
+  })
+  const shown = (scene, name) => {
+    const mesh = named(scene, name)
+    return Array.from({ length: mesh.count }, (_, i) => Math.abs(at(mesh, i).determinant()) > 0.02).filter(Boolean).length
+  }
+  it('cada espíritu tiene su cuerpo, y solo se dibuja el que vino', () => {
+    const { world, stage, state } = make()
+    const forms = Object.keys(CONFIG.spirits.forms), sizes = new Set()
+    for (const form of forms) {
+      state.visit.wait = 60
+      Object.assign(state.spirit, { active: false, wait: 0 })
+      state.own.spirits.left = [form]
+      run(world, 10)
+      expect(state.spirit.form).toBe(form)
+      for (const f of forms) expect(shown(stage.scene, `espiritu-${f}`), `${f} durante ${form}`).toBe(f === form ? 1 : 0)
+      const p = new Vector3().setFromMatrixPosition(at(named(stage.scene, `espiritu-${form}`), 0))
+      expect(p.distanceTo(new Vector3(state.spirit.x, state.spirit.y, state.spirit.z))).toBeLessThan(1)
+      const { geometry } = named(stage.scene, `espiritu-${form}`)
+      geometry.computeBoundingSphere()
+      sizes.add(geometry.boundingSphere.radius.toFixed(2))
+      run(world, 8)
+      expect(shown(stage.scene, `espiritu-${form}`)).toBe(0)
+    }
+    expect(sizes.size).toBe(forms.length)
+  }, 30000)
+  it('los ángeles se dibujan como los describen: seis alas, cuatro caras, ruedas con ojos, cuatro espadas', () => {
+    const { world, stage, state } = make()
+    const meshes = { serafin: 'serafin', querubin: 'querubin', ofanim: 'ofanim', guardianes: 'guardianes' }
+    for (const form of Object.keys(CONFIG.angels.forms)) {
+      state.visit.wait = 60
+      Object.assign(state.angel, { active: false, next: null, wait: 0 })
+      Object.assign(state.smoke, { active: false, wait: 60 })
+      state.own.angels.left = [form]
+      run(world, 10)
+      expect(state.angel.form).toBe(form)
+      for (const [f, name] of Object.entries(meshes)) {
+        const n = shown(stage.scene, name)
+        if (f !== form) expect(n, `${f} durante ${form}`).toBe(0)
+        else if (form === 'ofanim') expect(n).toBeGreaterThan(1)
+        else expect(n).toBe(form === 'guardianes' ? 4 : 1)
+      }
+      run(world, 14)
+    }
+    const eyesOn = (name) => named(stage.scene, name).geometry.userData.eyes
+    expect(eyesOn('ofanim')).toBeGreaterThanOrEqual(16)
+    expect(eyesOn('querubin')).toBeGreaterThanOrEqual(12)
+    expect(named(stage.scene, 'serafin').geometry.userData.wings).toBe(6)
+    expect(named(stage.scene, 'querubin').geometry.userData).toMatchObject({ wings: 4, faces: 4 })
+  }, 30000)
+  it('el paciente se enciende cuando le entra un espíritu: de oro o de colores', () => {
+    const { world, stage, state } = make()
+    const { uSpell } = named(stage.scene, 'paciente').material.uniforms
+    run(world, 1)
+    expect(uSpell.value.x).toBe(0)
+    for (const mode of ['oro', 'colores']) {
+      Object.assign(state.spell, { mode, t: 12 })
+      run(world, 8)
+      expect(uSpell.value.x).toBeGreaterThan(0.95)
+      if (mode === 'oro') expect(uSpell.value.y).toBeGreaterThan(0.9)
+      else expect(uSpell.value.y).toBeLessThan(0.1)
+    }
+    // La luz del cuerpo también alcanza a la sala.
+    expect(named(stage.scene, 'piso').material.uniforms.uSpell).toBe(uSpell)
+  })
+  it('las bendiciones se dibujan: mariposas de oro o flores, y la sala entera cuando toca', () => {
+    const { world, stage, state } = make()
+    run(world, 1)
+    expect(shown(stage.scene, 'mariposas')).toBe(0)
+    expect(shown(stage.scene, 'flores')).toBe(0)
+    for (const [kind, on, off] of [['oro', 'mariposas', 'flores'], ['florece', 'flores', 'mariposas'], ['siembra', 'flores', 'mariposas']]) {
+      Object.assign(state.gift, { kind, active: true, t: 0, from: [{ x: 8, y: 7, z: 0 }] })
+      run(world, 4)
+      expect(shown(stage.scene, on), kind).toBeGreaterThan(5)
+      expect(shown(stage.scene, off), kind).toBe(0)
+      state.gift.active = false
+    }
+    state.bloom.t = 0
+    run(world, 9)
+    expect(shown(stage.scene, 'flores')).toBeGreaterThan(CONFIG.bloom.count * 0.9)
+  })
+  it('el humo se dibuja solo mientras pasa', () => {
+    const { world, stage, state } = make()
+    run(world, 1)
+    const alpha = named(stage.scene, 'humos').geometry.attributes.aK.array
+    expect(Math.max(...alpha)).toBe(0)
+    state.smoke.wait = 0
+    run(world, 10)
+    expect(alpha.filter((k) => k > 0.2).length).toBeGreaterThan(3)
+    state.smoke.t = 1e3
+    run(world, 0.2)
+    expect(Math.max(...alpha)).toBe(0)
   })
   it('es una clínica de plantas: hay lianas en las columnas', () => {
     expect(named(make().stage.scene, 'lianas').count).toBe(CONFIG.hall.doors)

@@ -3,16 +3,17 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // Cuerpos de la CLÍNICA. `aPart` dice de qué está hecho cada pedazo:
 // 0 ornamento, 1 rayas de caramelo, 2 oro, 3 oro con franjas de tinta, 4 planta viva,
-// 5 blanco, 6 rojo. El frente de los seres es +x.
+// 5 blanco, 6 rojo, 7 kené (dibujo de laberinto), 8 pluma de nácar, 9 fuego, 10 ojo,
+// 11 piel con rosetas, 12 tornasol, 13 pétalo. El frente de los seres es +x.
 
-const part = (geo, k) => {
+export const part = (geo, k) => {
   geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(k), 1))
   return geo
 }
-const lathe = (points, around) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), around)
+export const lathe = (points, around) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), around)
 
 /** Tubo recto entre dos puntos, con las puntas redondeadas. */
-function limb(a, b, r0, r1 = r0) {
+export function limb(a, b, r0, r1 = r0) {
   const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b)
   const dir = to.clone().sub(from), long = dir.length()
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
@@ -80,21 +81,21 @@ export function goldenGeometry() {
 
 // ─── Otras figuras de los seres dorados ───────────────────────────────────
 const V = (p) => new THREE.Vector3(...p)
-/** Pluma u hoja: un huso chato que nace en `base` y apunta a `tip`. */
-function blade(base, tip, wide, thin = 0.16) {
+/** Pluma u hoja: un huso chato que nace en `base` y apunta a `tip`; `face` es hacia dónde muestra la cara. */
+export function blade(base, tip, wide, thin = 0.16, face) {
   const dir = V(tip).sub(V(base)), long = dir.length()
   const geo = new THREE.SphereGeometry(1, 8, 8).scale(wide, long / 2, wide * thin).translate(0, long / 2, 0)
   // La cara ancha queda mirando hacia arriba, salvo que la pluma misma suba.
-  const y = dir.normalize(), up = Math.abs(y.y) > 0.8 ? V([1, 0, 0]) : V([0, 1, 0])
+  const y = dir.normalize(), up = face ? V(face) : Math.abs(y.y) > 0.8 ? V([1, 0, 0]) : V([0, 1, 0])
   const x = new THREE.Vector3().crossVectors(y, up).normalize(), z = new THREE.Vector3().crossVectors(x, y)
   return geo.applyMatrix4(new THREE.Matrix4().makeBasis(x, y, z)).translate(...base)
 }
-const tube = (points, r, along = 40, around = 8) =>
+export const tube = (points, r, along = 40, around = 8) =>
   new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(V)), along, r, around)
-const dot = (at, r, s = [1, 1, 1]) => new THREE.SphereGeometry(r, 18, 14).scale(...s).translate(...at)
-const mirror = (fn) => [-1, 1].flatMap(fn)
+export const dot = (at, r, s = [1, 1, 1]) => new THREE.SphereGeometry(r, 18, 14).scale(...s).translate(...at)
+export const mirror = (fn) => [-1, 1].flatMap(fn)
 /** Marca qué vértices son de ala: el shader los pliega y los bate. */
-function winged(body, wings) {
+export function winged(body, wings) {
   const mark = (geo, k) => {
     geo.setAttribute('aWing', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(k), 1))
     return geo

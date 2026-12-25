@@ -9,11 +9,13 @@ import { createClinic, stepClinic, scareClinic, slotPosition, serpentAt, floorOf
 import { CONFIG as P, slotClass } from './clinic/definition.js'
 import * as G from './clinic/geometry.js'
 import * as S from './clinic/shaders.js'
+import { APPARITION_POINTS, createApparitions } from './clinic/apparitions.js'
 
 // MUNDO CLÍNICA — una sala redonda que respira, vista desde adentro. Al centro, un
 // paciente flota bajo una lámpara que es una flor con un ojo; alrededor, doctores
 // tótem, ojos y serpientes de cuentas. Cada tanto pasan seres dorados. Quién viene
-// y cuándo lo decide sim/clinicField.js; este archivo solo lo dibuja.
+// y cuándo lo decide sim/clinicField.js; este archivo solo lo dibuja. Espíritus,
+// ángeles, humos y flores se dibujan en clinic/apparitions.js.
 
 const TAU = Math.PI * 2
 const SPARKS = 46 // chispas por ser dorado
@@ -45,6 +47,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
   // ─── Materiales ───────────────────────────────────────────────────────────
   const shared = {
     uT: { value: 0 }, uHue: { value: 0 }, uWarp: { value: 0.3 }, uGain: { value: 1 }, uMurk: { value: 1 }, uClock: { value: 0 },
+    uSpell: { value: new THREE.Vector4() }, uAura: { value: new THREE.Vector4() },
     uGold: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
   }
   const lampAt = new THREE.Vector3(0, lamp.y, 0)
@@ -171,7 +174,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
     return geo
   })(), ornate([1, 1]), state.serpents.length * beads, (i) => Math.floor(i / beads) * 0.21 + ((i % beads) % 6) / 6)
 
-  const haloMesh = many('halos', new THREE.PlaneGeometry(30, 30), shader({}, S.QUAD_VERT, S.HALO_FRAG, glow), state.golden.length)
+  const haloMesh = many('halos', new THREE.PlaneGeometry(30, 30), shader({ uGlow: { value: new THREE.Vector3(1.0, 0.64, 0.18) } }, S.QUAD_VERT, S.HALO_FRAG, glow), state.golden.length)
   const haloK = perInstance(haloMesh, 'aK', 1)
   haloMesh.renderOrder = 4
 
@@ -185,7 +188,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
   const draw = createDraw(rc)
   draw.pointMaterial.blending = THREE.AdditiveBlending
   draw.uniforms.uAperture.value = 0
-  const dust = createPointCloud(P.glyphs + state.golden.length * SPARKS, draw.pointMaterial)
+  const dust = createPointCloud(P.glyphs + state.golden.length * SPARKS + APPARITION_POINTS, draw.pointMaterial)
   dust.mesh.name = 'polvo'
   dust.mesh.renderOrder = 5
   scene.add(dust.mesh)
@@ -196,6 +199,10 @@ export function createClinicScene(container, cfg, agentNames = []) {
     dust.col[i * 3] = c[0] * k; dust.col[i * 3 + 1] = c[1] * k; dust.col[i * 3 + 2] = c[2] * k
     dust.size[i] = size
   }
+
+  const drawApparitions = createApparitions({
+    state, shared, many, perInstance, pose, ornate, flier, shader, glow, point, camera, from: P.glyphs + state.golden.length * SPARKS,
+  })
 
   stage.setResizeHook((m) => {
     draw.uniforms.uProj.value = m.proj
@@ -360,7 +367,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
     eco.seasonLabel = floor.label
     // La música sigue a la sala: calma en la espera, plena con visita, purga o sol.
     const care = Math.max(...state.golden.map((g) => (g.visible ? 0.45 + 0.3 * g.tend : 0)))
-    const heat = Math.min(1, 0.2 + Math.max(care, state.purging ? 0.6 : 0, state.fold * 0.5) + state.sun * 0.25)
+    const heat = Math.min(1, 0.2 + Math.max(care, state.purging ? 0.6 : 0, state.fold * 0.5, state.spell.k * 0.55, state.angel.active ? 0.5 : 0) + state.sun * 0.25)
     trance += (heat - trance) * (1 - Math.exp(-0.6 * step))
     eco.trance = trance
 
@@ -382,8 +389,10 @@ export function createClinicScene(container, cfg, agentNames = []) {
     nEye = 0
     cages.begin()
     // Todos miran al que llegó; si no hay nadie, al paciente.
-    const guest = state.golden.find((g) => g.visible)
-    aim.set(guest ? guest.x : 0, guest ? guest.y + BODY[guest.form].mid : state.patient.y, guest ? guest.z : 0)
+    const guest = state.golden.find((g) => g.visible), { spirit } = state
+    if (guest) aim.set(guest.x, guest.y + BODY[guest.form].mid, guest.z)
+    else if (spirit.active) aim.set(spirit.x, spirit.y + 3, spirit.z)
+    else aim.set(0, state.patient.y, 0)
     focus.lerp(aim, 1 - Math.exp(-2 * step))
 
     flower.quaternion.copy(camera.quaternion)
@@ -407,6 +416,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
 
     drawGuests(swarm)
     drawPurge()
+    drawApparitions(clock, step)
     drawStaff(swarm)
     eyes.instanceMatrix.needsUpdate = gazeAt.needsUpdate = lookAt.needsUpdate = true
     cages.commit()

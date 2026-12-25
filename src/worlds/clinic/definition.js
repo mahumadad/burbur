@@ -1,5 +1,5 @@
 // Mundo CLÍNICA: una clínica vegetalista de geometría imposible, vista desde adentro. Los
-// doctores son las madres y abuelos de las plantas maestras (Luna, 1984). Definición
+// espíritus que pasan salen de los relatos que reunió Luna (1984) y de la Biblia. Definición
 // pura (sin three): configuración, censo, léxico y perfil del "viaje" y la "geometría".
 import { phaseES, weatherES } from '../../i18n.js'
 
@@ -26,6 +26,34 @@ export const CONFIG = {
   purge: { shades: 16, everySec: 0.42, speed: [6, 9], bird: 15, refillSec: 60 },
   // A veces un ser dorado deja la sala como un sol. Sube y baja lento, nunca destella.
   sun: { riseSec: 4, holdSec: 5, fallSec: 9, chance: 0.25 },
+  // Espíritus que entran en el paciente cuando no hay seres dorados. `y` = altura en la
+  // puerta y junto a la camilla; `size` escala.
+  spirits: {
+    chance: 0.75, after: [3, 6], comeSec: 9, circleSec: 5, enterSec: 2.4, bedside: 10,
+    spell: { riseSec: 2.5, holdSec: 16, fallSec: 6 },
+    forms: {
+      pantera: { y: [0, 1.5], size: 1.6 }, bufeo: { y: [8, 12], size: 1.6 }, boa: { y: [7, 12], size: 1.5 },
+      colibri: { y: [9, 12], size: 1.5 }, ayahuma: { y: [0, 0], size: 1.45 }, flor: { y: [9, 13], size: 1.35 },
+    },
+  },
+  // Ángeles bíblicos: cruzan por el fondo; los cuatro guardianes bajan a las esquinas.
+  angels: {
+    chance: 0.7, after: [9, 13], sec: 22, ring: 19, emberSec: 3,
+    forms: { serafin: { y: 10.5 }, querubin: { y: 7.2 }, ofanim: { y: 11 }, guardianes: { y: 5, group: 4 } },
+  },
+  // Lo que pasa cuando un ser dorado atiende, si no es una purga: `count` flores o mariposas.
+  gifts: { sec: 13, count: 44, flySec: 5 },
+  // La sala llena de flores: `climb` = qué parte trepa por las columnas.
+  bloom: { chance: 0.4, count: 420, climb: 0.35, spreadSec: 4, openSec: 1.8, holdSec: 9, closeSec: 2.5 },
+  // `wide` cuánto se abre el paso, `r` y `y` entre qué radios y alturas.
+  smoke: {
+    firstAfter: 24, everySec: [22, 44], puffs: 16, puffSec: 15, lagSec: 0.8,
+    kinds: {
+      tabaco: { wide: 1.3, r: [9, 20], y: [4, 15] },
+      copal: { wide: 1.4, r: [11, 24], y: [6, 20] },
+      gloria: { wide: 1.9, r: [8, 26], y: [3, 22] },
+    },
+  },
   doctor: { ring: 14, back: 18.5, turn: 0.035, height: 8.4 },
   eye: { ring: 12.5, y: [12, 17], turn: 0.05, size: 1.25 },
   serpent: { ring: [11, 17.5], y: [20, 27], beads: 34, gapSec: 0.11 },
@@ -34,7 +62,7 @@ export const CONFIG = {
   gaze: { firstAfter: 22, everySec: [34, 58], sec: 6 },
   glyphs: 260,
   // Segundos mínimos entre dos avisos del mismo tipo en el registro.
-  cadence: { arrive: 10, tend: 10, depart: 10, fold: 20, gaze: 25, rise: 20, purge: 15, clean: 15, sun: 20 },
+  cadence: { arrive: 10, tend: 10, depart: 10, fold: 20, gaze: 25, rise: 20, purge: 15, clean: 15, sun: 20, spirit: 10, enter: 1, angel: 10, smoke: 12, gift: 10, bloom: 20 },
   // `flow` velocidad del dibujo, `warp` cuánto ondula, `hue` giro de color,
   // `fold` cuánto se apura el próximo pliegue.
   weathers: {
@@ -68,8 +96,8 @@ const named = (type, names) => names.map((name) => ({ name, type }))
 
 export const CENSUS = [
   ...named('doctor', [
-    'madre Ayahuasca', 'abuelo Tabaco', 'madre Chacruna', 'doctor Ajo Sacha',
-    'madre Lupuna', 'doctor Chiric Sanango', 'abuelo Ayahuma', 'madre Tangarana',
+    'doctor Sietecolores', 'princesa Rocío', 'doctorcito Trueno', 'doctora Medianoche',
+    'princesa Espejo', 'doctorcito Cascabel', 'doctor Remolino', 'doctorcita Lucero',
   ]),
   ...named('eye', ['ojo Vigía', 'ojo Farol', 'ojo Espiral', 'ojo Abismo', 'ojo Cometa']),
   ...named('serpent', ['serpiente Yacumama', 'serpiente Sachamama', 'serpiente Arcoíris', 'serpiente Collar', 'anguila Blanca']),
@@ -135,6 +163,37 @@ const COMES = {
   fenix: () => 'entra un fénix gigante y abre las alas bajo la bóveda',
   abeja: () => 'entra zumbando una abeja dorada, enorme y coronada',
 }
+const SPIRITS = {
+  pantera: 'entra una pantera negra con estrellas en el lomo',
+  bufeo: 'entra nadando por el aire un bufeo del río',
+  boa: 'entra una boa inmensa, dibujada de punta a cabo',
+  colibri: 'entra un colibrí del porte de una persona',
+  ayahuma: 'entra el espíritu del ayahuma, el hombre sin cabeza',
+  flor: 'entra una flor de geometría que se abre sin terminar',
+}
+const INTO = {
+  pantera: 'La pantera salta y cae dentro del paciente', bufeo: 'El bufeo se zambulle en el pecho del paciente',
+  boa: 'La boa se enrolla y se mete en el paciente', colibri: 'El colibrí entra por el corazón del paciente',
+  ayahuma: 'El ayahuma se acuesta dentro del paciente', flor: 'La flor se cierra dentro del paciente',
+  flores: 'Las flores echan raíz dentro del paciente',
+  brasa: 'El serafín deja una brasa en la boca del paciente',
+}
+const GIFTS = {
+  oro: 'Del paciente salen mariposas de oro, una tras otra',
+  siembra: 'Le ponen flores de colores en el cuerpo, una por una',
+  florece: 'Al paciente le brotan flores: una bendición',
+}
+const ANGELS = {
+  serafin: 'Pasa un serafín en llamas: dos alas le cubren la cara, dos los pies y con dos vuela',
+  querubin: 'Pasa un querubín con cuatro caras: hombre, león, toro y águila',
+  ofanim: 'Pasan las ruedas: una dentro de otra, con los aros llenos de ojos',
+  guardianes: 'Bajan cuatro ángeles con espada, uno a cada esquina de la sala',
+}
+const SMOKES = {
+  tabaco: 'Pasa un humo de tabaco azul, lento, que limpia lo que toca',
+  copal: 'Pasa un humo dorado de resina y la sala huele a monte',
+  gloria: 'La sala se llena de humo, y el humo brilla',
+}
 const who = (ev) => cap(ev.agent ?? 'un ser dorado')
 
 export const LEXICON = {
@@ -158,6 +217,12 @@ export const LEXICON = {
     purge: () => line('Empieza la purga: del cuerpo salen flema, virotes y bichos, y buscan las puertas.', 'empieza la purga'),
     clean: () => line('Salió lo que tenía que salir. El piso queda limpio y la persona, liviana.', 'queda limpio'),
     sun: () => line('Se vuelve un sol: por un rato todo es dorado y casi no se ve nada.', 'todo dorado'),
+    spirit: (ctx, ev) => line(`Se abre una puerta y ${SPIRITS[ev.target] ?? 'entra un espíritu'}.`, 'llega un espíritu'),
+    enter: (ctx, ev) => line(`${INTO[ev.target] ?? 'Algo entra en el paciente'}; ${ev.mode === 'colores' ? 'le corren todos los colores' : 'queda de oro'}.`, 'entra en el paciente'),
+    gift: (ctx, ev) => line(`${GIFTS[ev.target] ?? 'Algo bueno pasa en la camilla'}.`, 'una bendición'),
+    bloom: () => line('La sala entera se llena de flores, desde la camilla hasta las columnas.', 'todo florece'),
+    angel: (ctx, ev) => line(`${ANGELS[ev.target] ?? 'Pasa un ángel'}.`, 'pasa un ángel'),
+    smoke: (ctx, ev) => line(`${SMOKES[ev.target] ?? 'Pasa un humo'}.`, 'pasa un humo'),
     rise: () => line('El paciente se despega de la camilla y sube hacia la lámpara.', 'sube el paciente'),
   },
 }

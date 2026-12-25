@@ -7,17 +7,13 @@
 // a menudo como gente pequeña y fuerte; la enfermedad es algo que está en el cuerpo
 // (flema, virotes) y se saca; y un pajarito se comió los gusanos de un enfermo.
 
+import { angelAt, between, createSpirits, doorAngle, smooth, stepSpirits, toward } from './clinicSpirits.js'
+
+export { doorAngle }
 const TAU = Math.PI * 2
-export const EVENT_KINDS = ['arrive', 'tend', 'depart', 'fold', 'gaze', 'rise', 'purge', 'clean', 'sun']
+export const EVENT_KINDS = ['arrive', 'tend', 'depart', 'fold', 'gaze', 'rise', 'purge', 'clean', 'sun', 'spirit', 'enter', 'angel', 'smoke', 'gift', 'bloom']
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
-const smooth = (v) => { const x = clamp01(v); return x * x * (3 - 2 * x) }
-const between = ([a, b], rand) => a + rand() * (b - a)
-/** Se acerca a `to` a velocidad constante, sin pasarse. */
-const toward = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step))
-
-/** Ángulo de la puerta i; las columnas quedan a medio camino entre dos puertas. */
-export const doorAngle = (cfg, i) => (i / cfg.hall.doors) * TAU
 export const floorOf = (cfg, seasonT) => cfg.floors[Math.floor((((seasonT % 1) + 1) % 1) * cfg.floors.length)]
 
 /** Punto de la serpiente en el instante t: cada cuenta es la cabeza de hace un rato. */
@@ -67,7 +63,7 @@ export function createClinic(cfg, slotClass, rand = Math.random) {
   serpents.forEach((s, i) => { s.a = (i / serpents.length) * TAU; s.way = i % 2 ? -1 : 1 })
   golden.forEach((g) => { g.visible = false; g.tend = 0; g.spread = 0; g.form = 'altos' })
   const state = {
-    t: 0, slots, doctors, eyes, serpents, golden,
+    t: 0, round: 0, slots, doctors, eyes, serpents, golden,
     doors: Array.from({ length: cfg.hall.doors }, (_, i) => ({ a: doorAngle(cfg, i), open: 0 })),
     visit: {}, bag: [], sunless: 0,
     viewer: null, // ángulo de la cámara, si hay alguien mirando
@@ -76,12 +72,14 @@ export function createClinic(cfg, slotClass, rand = Math.random) {
     burden: 1, purging: false, purgeWait: 0, released: 0,
     shades: Array.from({ length: cfg.purge.shades }, () => ({ kind: 'flema', k: 0, t: 0, x: 0, y: 0, z: 0, heading: 0, seed: rand() })),
     bird: { k: 0, x: 0, y: 0, z: 0, heading: 0, eaten: 0 },
-    patient: { y: cfg.patient.low, lift: 0, risen: false },
+    patient: { x: 1.2, y: cfg.patient.low, lift: 0, risen: false },
     fold: 0, foldT: -1, foldWait: cfg.fold.firstAfter,
     gaze: 0, gazeT: 0, gazeWait: cfg.gaze.firstAfter,
     breath: 0,
     said: {},
   }
+  const own = createSpirits(cfg, golden[0].seed)
+  Object.assign(state, { own, spirit: own.spirit, angel: own.angel, ember: own.ember, spell: own.spell, smoke: own.smoke, gift: own.gift, bloom: own.bloom })
   plan(state, cfg, cfg.golden.firstAfter, rand)
   place(state, cfg)
   return state
@@ -165,6 +163,7 @@ function stepVisit(state, cfg, dt, events, rand) {
   if (!left) plan(state, cfg, between(restSec, rand), rand)
 }
 
+const _angel = {}
 function stepDoors(state, cfg, dt) {
   const { visit: v } = state
   state.doors.forEach((d, i) => {
@@ -173,6 +172,12 @@ function stepDoors(state, cfg, dt) {
       if (!g.visible || Math.hypot(g.x, g.z) < 26) continue
       const off = Math.atan2(g.z, g.x) - d.a
       if (Math.cos(off) > 0.97) want = 1
+    }
+    const { spirit, angel } = state
+    if (spirit.active && Math.hypot(spirit.x, spirit.z) > 26 && Math.cos(Math.atan2(spirit.z, spirit.x) - d.a) > 0.97) want = 1
+    if (angel.active && !cfg.angels.forms[angel.form].group) {
+      const at = angelAt(cfg, angel, 0, _angel)
+      if (Math.hypot(at.x, at.z) > 26 && Math.cos(Math.atan2(at.z, at.x) - d.a) > 0.97) want = 1
     }
     // También se abre para dejar salir lo que se va.
     for (const s of state.shades) if (s.k > 0 && s.door === i && Math.hypot(s.x, s.z) > 24) want = Math.max(want, 0.5)
@@ -208,16 +213,16 @@ function crawl(state, cfg, s, dt) {
   if (dt > 0) s.heading = Math.atan2(s.z - pz, s.x - px)
 }
 
-function stepPurge(state, cfg, dt, events, rand) {
+function stepPurge(state, cfg, dt, events) {
   const { purge } = cfg, care = Math.max(...state.golden.map((g) => g.tend))
-  if (care > 0.5 && state.burden > 0) {
+  if (care > 0.5 && state.burden > 0 && state.gift.kind === 'purga') {
     if (!state.purging) { state.purging = true; state.purgeWait = 0; tell(state, cfg, events, 'purge') }
   }
   if (state.purging) {
     state.purgeWait -= dt
     const s = state.shades.find((x) => !(x.k > 0))
     if (state.purgeWait <= 0 && state.burden > 0 && s) {
-      release(state, cfg, s, rand)
+      release(state, cfg, s, state.own.rand)
       state.purgeWait = purge.everySec
       state.burden = Math.max(0, state.burden - 1 / purge.shades)
       if (state.burden < 1e-6) state.burden = 0
@@ -272,7 +277,7 @@ function stepSun(state, cfg, dt) {
 function place(state, cfg) {
   const { doctor, eye } = cfg
   for (const d of state.doctors) {
-    const a = d.a + state.t * doctor.turn + d.push
+    const a = d.a + state.round + d.push
     d.x = Math.cos(a) * d.r; d.z = Math.sin(a) * d.r
     d.y = Math.abs(Math.sin(state.t * 0.9 + d.seed * 9)) * 0.35
     d.heading = Math.atan2(-d.z, -d.x)
@@ -286,19 +291,30 @@ function place(state, cfg) {
 }
 
 function stepDoctors(state, cfg, dt) {
+  const { viewer, spirit, angel, gift, bloom, spell } = state
   const guests = state.golden.filter((g) => g.visible && Math.hypot(g.x, g.z) < 34)
+  const show = guests.length > 0 || spirit.active || angel.active || gift.active || bloom.t >= 0 || spell.k > 0
   const ease = 1 - Math.exp(-1.1 * dt)
+  if (!show) state.round += dt * cfg.doctor.turn // hacen su ronda en los ratos de calma
   for (const d of state.doctors) {
     d.r += ((guests.length ? cfg.doctor.back : cfg.doctor.ring) - d.r) * ease
     d.bow += ((guests.length ? 1 : 0) - d.bow) * ease
     // Se corre a un lado si uno le viene encima.
     let push = 0
-    for (const g of guests) {
+    for (const g of spirit.active ? [...guests, spirit] : guests) {
       const near = 8 - Math.hypot(g.x - d.x, g.z - d.z)
       if (near <= 0) continue
       const off = Math.atan2(d.z, d.x) - Math.atan2(g.z, g.x)
       push += (Math.sin(off) < 0 ? -1 : 1) * near / 14
     }
+    // Y mientras pasa algo nadie se queda delante de quien mira: los de ese lado se
+    // reparten hacia los costados, sin encimarse.
+    if (show && viewer !== null) {
+      const a = d.a + state.round - viewer, off = Math.atan2(Math.sin(a), Math.cos(a))
+      // Se queda con el costado que eligió aunque quien mira se mueva un poco.
+      if (!d.side || d.side * off < -0.6) d.side = off < 0 ? -1 : 1
+      push += d.side * 0.75 * Math.max(0, 1 - (d.side * off) / 1.4)
+    } else d.side = 0
     d.push += (push - d.push) * ease
   }
 }
@@ -310,7 +326,7 @@ function stepPatient(state, cfg, dt, events) {
   state.breath = (state.t / breathSec) % 1
   // Un latido grave por respiración.
   if (state.breath < was) events.push({ type: 'pulse', y: 0.12 })
-  const care = Math.max(...state.golden.map((g) => g.tend))
+  const care = Math.max(state.spell.k * 0.8, ...state.golden.map((g) => g.tend))
   p.lift += (care - p.lift) * (1 - Math.exp(-0.7 * dt))
   p.y = low + (high - low) * p.lift + Math.sin(state.breath * TAU) * 0.3
   if (!p.risen && p.lift > 0.6) { p.risen = true; tell(state, cfg, events, 'rise') }
@@ -344,7 +360,8 @@ export function stepClinic(state, cfg, dt, eco, rand = Math.random) {
   const events = []
   state.t += dt
   stepVisit(state, cfg, dt, events, rand)
-  stepPurge(state, cfg, dt, events, rand)
+  stepSpirits(state, state.own, cfg, dt, (kind, extra) => tell(state, cfg, events, kind, extra))
+  stepPurge(state, cfg, dt, events)
   stepSun(state, cfg, dt)
   stepDoors(state, cfg, dt)
   stepDoctors(state, cfg, dt)

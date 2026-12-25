@@ -3,7 +3,9 @@
 
 const COMMON = `
   precision highp float;
-  uniform float uT, uHue, uWarp, uGain, uMurk;   // uMurk: lo que carga la persona, 1..0
+  uniform float uT, uHue, uWarp, uGain, uMurk, uClock;   // uMurk: lo que carga la persona, 1..0
+  uniform vec4 uSpell;   // x: cuánto brilla el paciente, y: de oro (1) o de colores (0), z: su altura
+  uniform vec4 uAura;    // xyz del espíritu o ángel que pasa, w cuánto alumbra
   uniform vec4 uGold[4];   // xyz del ser dorado, w cuánto alumbra
   const vec3 INK = vec3(0.020, 0.010, 0.050);
   const vec3 GOLD = vec3(1.00, 0.68, 0.16);
@@ -40,7 +42,26 @@ const COMMON = `
       float k = uGold[i].w / (1.0 + dot(d, d) * 0.022);
       col = mix(col, GOLD * (0.25 + lum * 1.5), min(0.85, k)) + GOLD * k * 0.10;
     }
+    if (uAura.w > 0.0) {
+      vec3 d = w - uAura.xyz;
+      float k = uAura.w / (1.0 + dot(d, d) * 0.020);
+      col = mix(col, vec3(1.0, 0.86, 0.62) * (0.2 + lum * 1.6), min(0.7, k));
+    }
+    if (uSpell.x > 0.0) {
+      vec3 d = w - vec3(0.0, uSpell.z, 0.0);
+      float k = uSpell.x / (1.0 + dot(d, d) * 0.016);
+      vec3 tint = mix(pal(uClock * 0.045 - length(d) * 0.035), GOLD, uSpell.y);
+      col = mix(col, tint * (0.25 + lum * 1.6), min(0.75, k)) + tint * k * 0.12;
+    }
     return col;
+  }
+  // Kené: caminos de ángulo recto que doblan de celda en celda, con su línea fina al lado.
+  float kene(vec2 p){
+    vec2 c = floor(p), f = fract(p) - 0.5;
+    if (hash(c) > 0.5) f.x = -f.x;
+    f = f.x + f.y > 0.0 ? f : -f;
+    float d = abs(max(abs(f.x - 0.5), abs(f.y - 0.5)) - 0.5);
+    return max(1.0 - smoothstep(0.07, 0.11, d), 0.7 * (1.0 - smoothstep(0.015, 0.04, abs(d - 0.21))));
   }
   vec3 deepen(vec3 col, float dist){
     return mix(col, vec3(0.035, 0.012, 0.085), 1.0 - exp(-dist * 0.011)) * (1.0 - 0.24 * uMurk);
@@ -54,10 +75,27 @@ export const ORNATE_VERT = `
     attribute float aWing; attribute float aSpread;
     uniform float uClock; uniform vec3 uFlap;   // cadencia, amplitud, altura del hombro
   #endif
-  varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying float vPart; varying float vSeed;
+  #ifdef STRIDE
+    attribute float aWing; uniform float uClock;
+  #endif
+  #ifdef SWIM
+    uniform float uClock; uniform vec4 uSwim;   // largo de onda, cadencia, amplitud en y, en z
+  #endif
+  varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec3 vP; varying float vPart; varying float vSeed;
   void main(){
-    vUv = uv; vPart = aPart; vSeed = aSeed;
+    vUv = uv; vPart = aPart; vSeed = aSeed; vP = position;
     vec3 p = position;
+    #ifdef STRIDE
+      // Las patas marchan en diagonal; el lomo sube y baja con ellas.
+      float low = 1.0 - smoothstep(0.2, 3.4, p.y);
+      p.x += aWing * sin(uClock * 4.2) * 1.15 * low;
+      p.y += abs(aWing) * max(0.0, aWing * cos(uClock * 4.2)) * 0.7 * low + 0.14 * sin(uClock * 8.4) * (1.0 - low);
+      if (p.x < -3.2) p.z += sin(uClock * 1.7 + p.x) * (-3.2 - p.x) * 0.35;
+    #endif
+    #ifdef SWIM
+      float wave = sin(p.x * uSwim.x + uClock * uSwim.y) * smoothstep(3.0, -6.0, p.x);
+      p.y += wave * uSwim.z; p.z += wave * uSwim.w;
+    #endif
     p.xz *= 1.0 + uSwell * sin(p.y * 0.42 - uT * 1.05 + aSeed * 6.28);
     #ifdef WINGED
       if (aWing > 0.5) {
@@ -84,12 +122,59 @@ export const ORNATE_VERT = `
 export const ORNATE_FRAG = `
   ${COMMON}
   uniform vec2 uCells; uniform vec3 uLamp;
-  varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying float vPart; varying float vSeed;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec3 vP; varying float vPart; varying float vSeed;
   void main(){
     vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;
     vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
     float rim = pow(1.0 - abs(dot(n, V)), 3.0);
     vec3 col;
+    if (vPart > 6.5) {
+      float face = 0.45 + 0.55 * max(0.0, dot(n, V));
+      if (vPart > 12.5) {
+        // Pétalo: un color por flor, más claro al centro y con nervaduras.
+        float r = length(vP.xz);
+        col = mix(vec3(1.0, 0.93, 0.70), pal(vSeed), smoothstep(0.10, 0.55, r));
+        col = mix(col, pal(vSeed + 0.18), smoothstep(0.65, 1.05, r) * 0.7) * (0.72 + 0.45 * face);
+        col = deepen(col, dist * 0.35);
+      } else if (vPart > 11.5) {
+        // Tornasol: el color depende de cómo le pega la mirada.
+        float t = vSeed + 0.13 * dot(n, V) + 0.035 * sin(vP.x * 1.3 + uT * 0.6);
+        float barb = 0.82 + 0.18 * sin(vP.x * 9.0 + vP.y * 7.0);
+        col = pal(t) * barb * (0.45 + 0.65 * face) + pal(t + 0.3) * rim * 0.9 + pow(max(0.0, dot(n, normalize(V + vec3(0.0, 0.8, 0.0)))), 22.0) * 0.6;
+      } else if (vPart > 10.5) {
+        // Noche con rosetas encendidas: aros partidos y estrellas.
+        vec2 p = vec2(vP.x * 1.05, atan(vP.z, vP.y - 3.4) * 1.7); vec2 c = floor(p), f = fract(p) - 0.5;
+        f += (vec2(hash(c), hash(c + 9.0)) - 0.5) * 0.25;
+        float d = length(f), broken = smoothstep(-0.55, -0.2, sin(atan(f.y, f.x) * 3.0 + hash(c + 3.0) * 6.28));
+        float ring = (1.0 - smoothstep(0.045, 0.085, abs(d - 0.27))) * broken + (1.0 - smoothstep(0.03, 0.07, d));
+        vec3 lit = mix(vec3(1.0, 0.62, 0.12), pal(hash(c) + uT * 0.05), 0.45);
+        col = vec3(0.030, 0.016, 0.060) * (0.6 + face) + lit * ring * (0.65 + 0.35 * sin(uClock * 0.9 + hash(c) * 6.28)) + vec3(0.30, 0.45, 1.0) * rim * 0.9;
+      } else if (vPart > 9.5) {
+        float d = (1.0 - vUv.y) * 3.14159;
+        col = mix(vec3(1.0, 0.98, 0.93), vec3(0.96, 0.72, 0.30), smoothstep(1.1, 1.7, d));
+        col = mix(mix(vec3(0.02, 0.62, 0.86), vec3(0.05, 0.20, 0.85), smoothstep(0.35, 0.85, d)), col, smoothstep(0.86, 0.92, d));
+        col = mix(INK, col, smoothstep(0.40, 0.46, d)) * (0.7 + 0.3 * face);
+      } else if (vPart > 8.5) {
+        // Fuego: lenguas que suben por la figura.
+        float lick = sin(vP.y * 1.6 - uClock * 3.2 + sin(vP.x * 2.1 + vP.z * 2.6 + uClock * 1.3) * 1.4);
+        col = mix(vec3(0.92, 0.16, 0.02), vec3(1.0, 0.62, 0.08), smoothstep(-0.6, 0.7, lick));
+        col = mix(col, vec3(1.0, 0.94, 0.66), smoothstep(0.55, 1.0, lick) * 0.85 + rim * 0.35);
+      } else if (vPart > 7.5) {
+        // Pluma de nácar, con las barbas marcadas y un borde de color.
+        float barb = 0.86 + 0.14 * sin(vUv.y * 46.0 + abs(vUv.x - 0.5) * 95.0);
+        col = mix(vec3(0.60, 0.50, 0.66), vec3(1.0, 0.95, 0.84), face) * barb;
+        col = mix(col, pal(0.55 + vUv.y * 0.5 + uT * 0.05 + vP.y * 0.05), 0.14 + 0.45 * rim);
+        col += vec3(1.0, 0.72, 0.28) * (1.0 - smoothstep(0.0, 0.45, vUv.y)) * 0.35;
+      } else {
+        vec2 q = vec2(vP.x + vP.z * 0.35, atan(vP.z, vP.y + 0.0001) * 1.6);
+        if (abs(n.y) < 0.5 && uCells.x < 1.5) q = vec2(atan(vP.z, vP.x) * 2.0, vP.y);
+        float k = kene(q * uCells.y);
+        vec3 lit = pal(vSeed + q.x * 0.045 - uT * 0.10);
+        col = vec3(0.10, 0.02, 0.07) * face + lit * k * (0.75 + 0.35 * sin(q.x * 0.6 - uClock * 1.6)) + pal(vSeed + 0.4) * rim * 0.8;
+      }
+      gl_FragColor = vec4(col * uGain, 1.0);
+      return;
+    }
     if (vPart > 4.5) {
       col = mix(vec3(1.0, 0.97, 0.90), vec3(0.95, 0.07, 0.05), step(5.5, vPart));
       gl_FragColor = vec4(col * (0.62 + 0.38 * n.y + rim * 0.5) * uGain, 1.0);
@@ -253,10 +338,10 @@ export const EYE_FRAG = `
   }`
 
 const QUAD_VERT = `
-  varying vec2 vUv; varying vec3 vW; varying float vK;
-  attribute float aK;
+  varying vec2 vUv; varying vec3 vW; varying float vK; varying float vSeed;
+  attribute float aK; attribute float aSeed;
   void main(){
-    vUv = uv * 2.0 - 1.0; vK = aK;
+    vUv = uv * 2.0 - 1.0; vK = aK; vSeed = aSeed;
     mat4 m = modelMatrix;
     #ifdef USE_INSTANCING
       m = m * instanceMatrix;
@@ -298,13 +383,14 @@ export const LAMP_FRAG = `
 /** Resplandor de los seres dorados: rayos finos detrás de la figura. */
 export const HALO_FRAG = `
   ${COMMON}
+  uniform vec3 uGlow;
   varying vec2 vUv; varying float vK;
   void main(){
     float r = length(vUv), a = atan(vUv.y, vUv.x);
     float ray = 0.55 + 0.45 * sin(a * 24.0 + uT * 0.25) * sin(a * 9.0 - uT * 0.17);
     float g = exp(-r * 3.6) * (0.55 + 0.75 * ray) + 0.45 * smoothstep(0.035, 0.0, abs(r - 0.52)) * ray;
     g *= (1.0 - smoothstep(0.7, 1.0, r)) * vK;
-    gl_FragColor = vec4(vec3(1.0, 0.64, 0.18) * g, 1.0);
+    gl_FragColor = vec4(uGlow * g, 1.0);
   }`
 
 /** El haz que baja de la lámpara al paciente. */
@@ -333,7 +419,41 @@ export const PATIENT_FRAG = `
     float worm = smoothstep(0.55, 0.95, sin(vW.x * 2.3 + sin(vW.z * 3.1 + uT * 1.3) * 1.6 - uT * 0.9));
     col += vec3(0.16, 0.34, 0.07) * worm * uMurk * 0.8;
     col += mix(GOLD, vec3(0.62, 0.95, 1.0), 0.55) * (0.34 + 0.75 * rim) * (1.0 - uMurk) * (1.0 - uMurk);
+    if (uSpell.x > 0.0) {
+      // Con un espíritu adentro: franjas de color que viajan por el cuerpo, u oro que corre.
+      float along = vW.x * 0.10 - uClock * 0.11;
+      vec3 n = normalize(vN);
+      float run = 0.5 + 0.5 * sin(vW.x * 1.7 + n.y * 2.5 - uClock * 1.7);
+      vec3 hues = mix(pal(along + n.y * 0.10), pal(along + 0.34), run * 0.6);
+      vec3 gold = mix(vec3(0.85, 0.40, 0.03), vec3(1.0, 0.86, 0.42), run);
+      vec3 lit = mix(hues, gold, uSpell.y) * (0.70 + 0.30 * n.y) + vec3(1.0, 0.95, 0.80) * rim * 0.55;
+      lit += kene(vec2(vW.x, atan(vW.z, n.y + 0.001)) * 1.7) * vec3(1.0, 0.96, 0.82) * 0.45;
+      col = mix(col, lit, uSpell.x);
+    }
     gl_FragColor = vec4(col * uGain, 1.0);
+  }`
+
+/** Humo: jirones que se tuercen solos. Se ve por dentro, no como una mancha. */
+export const SMOKE_FRAG = `
+  ${COMMON}
+  uniform vec3 uThin, uThick;   // color de la orilla y del corazón
+  varying vec2 vUv; varying float vK; varying float vSeed;
+  float vnoise(vec2 p){
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+  }
+  float fbm(vec2 p){ return vnoise(p) * 0.55 + vnoise(p * 2.1 + 7.0) * 0.29 + vnoise(p * 4.3 + 3.0) * 0.16; }
+  void main(){
+    float r = length(vUv);
+    if (vK < 0.004 || r > 1.0) discard;
+    vec2 p = vUv * 1.5 + vSeed * 40.0;
+    vec2 bend = vec2(fbm(p + uClock * 0.07), fbm(p + 9.0 - uClock * 0.05)) - 0.5;
+    float d = fbm(p * vec2(1.0, 0.75) + bend * 3.2 - vec2(0.0, uClock * 0.10));
+    // Hebras: crestas del ruido, como el humo que sale de una brasa.
+    float strand = 1.0 - smoothstep(0.0, 0.10, abs(d - 0.52));
+    float body = smoothstep(0.34, 0.75, d) * 0.55 + strand * 0.55;
+    float a = body * (1.0 - smoothstep(0.25, 1.0, r)) * vK * 0.62;
+    gl_FragColor = vec4(mix(uThin, uThick, strand * 0.7 + body * 0.3) * (0.75 + 0.35 * strand) * uGain, a);
   }`
 
 // Lo que sale en la purga: tinta espesa, con un borde enfermo que la recorta del piso.

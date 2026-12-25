@@ -272,7 +272,7 @@ async function start() {
         const agent = p.agent ?? who?.name
         const agentType = p.agentType ?? who?.type
         if (!agent && !p.kind) continue // solo se descarta lo vacío de verdad
-        const ev = { type: p.type ?? 'conflict', agent, agentIdx: idx, dir: p.dir, kind: p.kind, lost: p.lost, target: p.target }
+        const ev = { type: p.type ?? 'conflict', agent, agentIdx: idx, dir: p.dir, kind: p.kind, lost: p.lost, target: p.target, mode: p.mode }
         const text = narrate({ ...ev, agentType },
           { phase: eco.phase, weather: eco.weather }, undefined, world.lexicon)
         eventLog.push({ ...ev, agentType, ...text }, label)
