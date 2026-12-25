@@ -374,6 +374,8 @@ export const CONFIG = {
       maxSpeed: 0.06, sep: 0.9, align: 0.5, cohesion: 0.4,
       sepRadius: 0.05, neighborRadius: 0.14, wander: 0.5, turn: 2.0,
     },
+    // Estela del cardumen: corta y fina (con la de los demás se volvía un ovillo).
+    fishTrail: { len: 5, size: 2 },
     plankton: 700,         // motas a la deriva (pocas y tenues, no una nube verde)
     bubbles: 32,           // burbujas: MUY pocas y finas, dispersas (no columnas)
     rays: 14,              // rayos de sol entre las piedras

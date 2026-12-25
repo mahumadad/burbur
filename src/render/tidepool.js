@@ -3,16 +3,22 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { createStage } from './stage.js'
 import { createDraw, createPointCloud } from './engine/points.js'
 import { fbm } from './noise.js'
-import { tideLevel } from '../sim/tide.js'
+import { tideLevel, isNight, scareImpulse, decayImpulse, surfaceAgitation, noctilucaRate, ambientLight } from '../sim/tide.js'
 import { anemoneOpen } from '../sim/anemone.js'
 import { createLimpet, updateLimpet, LIMPET_CFG } from '../sim/limpet.js'
 import { createAgentKit } from './engine/agents3d.js'
 import { createTrails } from './engine/trails.js'
 import { createSchools, updateSchools, scatterFish } from '../sim/fish.js'
 import { createRoamers, updateRoamers } from '../sim/wander.js'
-import { buildSpecies } from './pond/species.js'
-import { createSeastar, updateSeastar, SEASTAR_CFG } from '../sim/seastar.js'
+import { shapeFor, otter as otterShape, heading } from '../sim/creatures.js'
+import { createKelp, writeKelp } from '../sim/kelp.js'
+import {
+  wallBump, wallSurfaceRadius, wallRadius, gateDrop, bedHeight, rockHeight,
+  bedSpot, benthosPoint, fishPoint, seedMusselPatches,
+} from '../sim/bowl.js'
+import { createSeastar, updateSeastar, regrowMussels, SEASTAR_CFG } from '../sim/seastar.js'
 import { HASH_NOISE_FBM, CAUSTIC_FIELD, GERSTNER, PROC_NORMAL } from './engine/waterChunks.js'
+import { lensNDC } from './lens.js'
 
 // Mundo POZA DE MAREA: una poza rocosa de la costa chilena vista DESDE ABAJO
 // DEL AGUA — la primera cámara volteada del proyecto. Una taza de roca con un
@@ -165,17 +171,13 @@ export function createTidepool(container, cfg, agentNames = []) {
     // 1) Desplazamiento: relieve grande + dentado fino (la silueta no puede ser lisa).
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
-      const bump = (fbm(x * 0.09 + 4, z * 0.09 - 2, 3) - 0.5) * 5.5
-        + (fbm(x * 0.35 + 21, (z + y) * 0.35, 2) - 0.5) * 2.2
-      const ang = Math.atan2(z, x)
+      const bump = wallBump(x, y, z)
       // El PORTILLO: un sector del borde queda más bajo, y por ahí entra el mar.
-      let dAng = Math.abs(ang - P.portillo.ang)
-      if (dAng > Math.PI) dAng = Math.PI * 2 - dAng
-      const gate = Math.max(0, 1 - dAng / P.portillo.width)
+      const drop = gateDrop(P, Math.atan2(z, x))
       const rr = Math.hypot(x, z) || 1
       pos.setX(i, x + (x / rr) * bump)
       pos.setZ(i, z + (z / rr) * bump)
-      pos.setY(i, y - gate * gate * P.wallTop * 1.4)
+      pos.setY(i, y - drop)
     }
     geo.translate(0, (P.wallTop + P.bedY) / 2, 0)
     // 2) Sombreado por NORMALES horneado en el vertex-color: las facetas que miran
@@ -220,8 +222,7 @@ export function createTidepool(container, cfg, agentNames = []) {
       const x = pos.getX(i), z = pos.getZ(i)
       // Relieve del lecho: dunas suaves de baja frecuencia + rugosidad fina, para
       // que el fondo tenga geografía y no sea un plato liso.
-      pos.setY(i, P.bedY + (fbm(x * 0.035 + 2, z * 0.035 - 4, 2) - 0.5) * 8.0
-        + (fbm(x * 0.11 + 9, z * 0.11 + 5, 3) - 0.5) * 3.0)
+      pos.setY(i, bedHeight(P, x, z))
       // ARENA VOLCÁNICA OSCURA, a juego con la roca (costa de basalto): gris
       // profundo con mottling. Las cáusticas fuertes (0.6) resaltan encima.
       const s = 0.5 + fbm(x * 0.2, z * 0.2, 2) * 0.5
@@ -237,9 +238,8 @@ export function createTidepool(container, cfg, agentNames = []) {
   }
   // Bolones sueltos por el fondo.
   for (let i = 0; i < 120; i++) {
-    const a = q() * 6.2832, r = Math.sqrt(q()) * P.bowlRadius * 0.98
-    const x = Math.cos(a) * r, z = Math.sin(a) * r
-    pushPoint(x, P.bedY + 0.4 + q() * 0.9, z, [0.18, 0.2, 0.22], 0.4 + q() * 1.1, 0)
+    const { x, y, z } = bedSpot(P, q)
+    pushPoint(x, y - 0.1 + q() * 0.6, z, [0.18, 0.2, 0.22], 0.4 + q() * 1.1, 0)
   }
   // ─── PARED DE ROCA: unas pocas masas GRANDES pegadas al borde de la taza (NO en
   // el centro), que se leen como la pared rocosa que rodea la poza —como las fotos—.
@@ -482,21 +482,8 @@ export function createTidepool(container, cfg, agentNames = []) {
   // Un punto de la PARED anular a la altura (0 = fondo, 1 = borde) y azimut dados.
   function wallAt(h, a) {
     const y = P.bedY + (P.wallTop - P.bedY) * h
-    const t = (y - P.bedY) / (P.wallTop - P.bedY)
-    const r = P.bowlRadius * (0.55 + 0.95 * t) - 1.2
+    const r = wallSurfaceRadius(P, a, y) - 0.3
     return { x: Math.cos(a) * r, y, z: Math.sin(a) * r, ang: a }
-  }
-  // Un punto en la pared, a la altura pedida y azimut al azar.
-  function wallPoint(h) { return wallAt(h, q() * 6.2832) }
-  // Un punto en el LECHO CENTRAL (disco completo), a la altura del fondo con su
-  // relieve. Es para POBLAR el centro de la poza —donde mira la cámara— y que no
-  // quede pelado: wallPoint solo cubre las paredes (r≥~20), así que sin esto el
-  // medio quedaba vacío.
-  function bedSpot() {
-    const a = q() * 6.2832, r = Math.sqrt(q()) * P.bowlRadius * 0.95
-    const x = Math.cos(a) * r, z = Math.sin(a) * r
-    const y = P.bedY + (fbm(x * 0.035 + 2, z * 0.035 - 4, 2) - 0.5) * 8.0 + 0.5
-    return { x, y, z, ang: a }
   }
   // Un punto sobre la CARA de un peñasco `m` a fracción de altura h (0 = pie,
   // 1 = cima) y azimut theta. Se apoya en el elipsoide suave de la masa y se
@@ -646,19 +633,47 @@ export function createTidepool(container, cfg, agentNames = []) {
     barnacleCloud.commit()
   }
 
-  // BANCOS DE CHORITOS: manojos azul-negros APRETADOS pegados a la roca (pared y
-  // peñascos), no una nube suelta. También son la despensa de la estrella de sol.
-  const musselPatches = []
-  const musselCrust = makeCruster(0.45, 0.4, 0.9)
-  for (let i = 0; i < P.mussels.patches; i++) {
-    const p = musselCrust()
-    musselPatches.push({ x: p.x, z: p.z, count: P.mussels.perPatch })
-    for (let k = 0; k < P.mussels.perPatch; k++) {
-      // Racimo apretado; el azul-negro varía un punto entre valvas.
-      const b = 0.14 + q() * 0.06
-      pushPoint(p.x + (q() - 0.5) * 1.8, p.y + (q() - 0.5) * 1.6, p.z + (q() - 0.5) * 1.8,
-        [b * 0.6, b * 0.5, b], 0.18 + q() * 0.16, 0)
+  // BANCOS DE CHORITOS: manojos azul-negros APRETADOS pegados a la pared, bajo la
+  // pleamar. Son la despensa de la estrella de sol: el comido desaparece.
+  const musselPatches = seedMusselPatches(P, P.mussels.patches, P.mussels.perPatch, q, rockMasses)
+  const PER = P.mussels.perPatch
+  const musselCloud = createPointCloud(P.mussels.patches * PER, draw.pointMaterial)
+  const musselY = new Float32Array(P.mussels.patches * PER)
+  for (let i = 0; i < musselPatches.length; i++) {
+    const p = musselPatches[i]
+    for (let k = 0; k < PER; k++) {
+      // Racimo apretado y apoyado en la roca; el azul-negro varía entre valvas.
+      const x = p.x + (q() - 0.5) * 2.2, z = p.z + (q() - 0.5) * 2.2
+      const j = i * PER + k
+      const inward = 1 - 0.35 / (Math.hypot(x, z) || 1)
+      musselY[j] = rockHeight(P, x, z) + 0.25
+      musselCloud.pos[j * 3] = x * inward
+      musselCloud.pos[j * 3 + 1] = musselY[j]
+      musselCloud.pos[j * 3 + 2] = z * inward
+      const b = 0.16 + q() * 0.08
+      musselCloud.col[j * 3] = b * 0.6
+      musselCloud.col[j * 3 + 1] = b * 0.6
+      musselCloud.col[j * 3 + 2] = b * 1.3
+      musselCloud.size[j] = 0.22 + q() * 0.18
     }
+  }
+  scene.add(musselCloud.mesh)
+  musselCloud.commit()
+  const shownMussels = musselPatches.map((p) => p.count)
+  function updateMussels(step) {
+    regrowMussels(musselPatches, step, SEASTAR_CFG)
+    let changed = false
+    for (let i = 0; i < musselPatches.length; i++) {
+      const n = musselPatches[i].count
+      if (n === shownMussels[i]) continue
+      shownMussels[i] = n
+      changed = true
+      for (let k = 0; k < PER; k++) {
+        const j = i * PER + k
+        musselCloud.pos[j * 3 + 1] = k < n ? musselY[j] : -9999   // comido: aparcado
+      }
+    }
+    if (changed) musselCloud.commit()
   }
   // CHITONES y CARACOLES: costra estática que remata la roca viva. Chitón =
   // óvalo gris-pardo achatado; caracol (Tegula/caracol negro) = perla oscura.
@@ -678,89 +693,36 @@ export function createTidepool(container, cfg, agentNames = []) {
     }
   }
 
-  // ALGAS: COCHAYUYO (Durvillaea antarctica). No son hojas planas anchas: cada
-  // mata es un pequeño DISCO de fijación pegado a la roca/lecho, un ESTIPE grueso
-  // que sube, y de él nace un MANOJO de correas largas, gruesas y redondeadas que
-  // se arquean y ondulan con la corriente. Se dibujan como cadenas densas de
-  // discos (volumen) reescritas cada frame — el mismo patrón que rayos/plancton:
-  // así el balanceo puede crecer hacia la punta (la base queda anclada). El
-  // gradiente va olivo oscuro en la base → dorado en la punta, con una franja
-  // clara por el centro (segunda cadena más fina, el brillo de goma mojada).
-  const STRAPS = 5           // correas por mata
-  const NODES = 10           // discos por correa
-  const ALGAE_PER = 3 + STRAPS * NODES * 2   // holdfast + 2 estipe + (cuerpo+brillo)
-  const algaeCloud = createPointCloud(P.algae * ALGAE_PER, draw.pointMaterial)
-  const algaeNodes = []      // { i, rx, ry, rz, w, ph } — rest + peso de vaivén + fase
+  // ALGAS: COCHAYUYO (Durvillaea antarctica) en cintas continuas: disco de
+  // fijación, estipe y un manojo de correas que se arquean con la corriente.
+  // La geometría y el vaivén viven en sim/kelp.js.
   const ALGAE_CAP = P.surfaceMin - 1.2   // las puntas nunca asoman sobre el agua
-  const HOLD = [0.10, 0.08, 0.05]        // disco de fijación (marrón oscuro)
-  const STIPE_C = [0.11, 0.13, 0.05]     // estipe (olivo muy oscuro)
-  const OLIVE = [0.14, 0.18, 0.05]       // base de la correa
-  const GOLD = [0.46, 0.38, 0.15]        // punta dorada (contenida, no protagonista)
-  const SHEEN = [0.58, 0.54, 0.34]       // realce húmedo del centro, discreto
-  let algaeGI = 0
-  function addAlgaNode(rx, ry, rz, w, ph, col, size) {
-    const j = algaeGI * 3
-    algaeCloud.pos[j] = rx; algaeCloud.pos[j + 1] = ry; algaeCloud.pos[j + 2] = rz
-    algaeCloud.col[j] = col[0]; algaeCloud.col[j + 1] = col[1]; algaeCloud.col[j + 2] = col[2]
-    algaeCloud.size[algaeGI] = size
-    algaeNodes.push({ i: algaeGI, rx, ry, rz, w, ph })
-    algaeGI++
-  }
+  const algaeBases = []
   for (let i = 0; i < P.algae; i++) {
-    // La mayoría arraiga en el lecho; algunas en la pared baja de la taza.
-    const base = q() < 0.28 ? wallPoint(q() * 0.14) : bedSpot(0.9)
-    const mataPh = q() * 6.2832
-    // Una de cada ~4 es una mata VIEJA: disco más ancho, estipe más alto y correas
-    // bastante más largas. Las matas de cochayuyo no son todas del mismo porte.
-    const big = q() < 0.26
-    const scale = big ? 1.7 + q() * 0.8 : 0.85 + q() * 0.35
-    // Disco de fijación + estipe grueso del que salen las correas.
-    addAlgaNode(base.x, base.y, base.z, 0, mataPh, HOLD, 1.2 * (big ? 1.5 : 1))
-    const topY = base.y + 1.6 * scale
-    addAlgaNode(base.x, base.y + 0.7 * scale, base.z, 0.04, mataPh, STIPE_C, 1.0 * (big ? 1.35 : 1))
-    addAlgaNode(base.x, topY, base.z, 0.06, mataPh, STIPE_C, 0.95 * (big ? 1.3 : 1))
-    for (let s = 0; s < STRAPS; s++) {
-      const az = q() * 6.2832
-      const strapLen = (5 + q() * 5.5) * scale
-      const reach = (2 + q() * 2.5) * (big ? 1.4 : 1) // cuánto se arquea hacia afuera
-      const ph = mataPh + s * 0.9
-      for (let k = 0; k < NODES; k++) {
-        const u = (k + 1) / NODES
-        const out = reach * u * u       // la correa se abre hacia la punta
-        const rx = base.x + Math.cos(az) * out + (q() - 0.5) * 0.3
-        const rz = base.z + Math.sin(az) * out + (q() - 0.5) * 0.3
-        const ry = Math.min(topY + strapLen * (0.9 * u + 0.1 * Math.sin(u * Math.PI)), ALGAE_CAP)
-        const w = 0.12 + 0.88 * u        // la base casi no se mueve; la punta, mucho
-        // Cuerpo grueso: olivo → dorado a lo largo de la correa.
-        const body = [
-          OLIVE[0] + (GOLD[0] - OLIVE[0]) * u,
-          OLIVE[1] + (GOLD[1] - OLIVE[1]) * u,
-          OLIVE[2] + (GOLD[2] - OLIVE[2]) * u,
-        ]
-        addAlgaNode(rx, ry, rz, w, ph, body, (0.78 - 0.44 * u) * (big ? 1.45 : 1))
-        // Franja húmeda por el centro: cadena más fina y clara, más dorada arriba.
-        const g = 0.5 + 0.5 * u
-        addAlgaNode(rx, ry, rz, w, ph, [SHEEN[0] * g, SHEEN[1] * g, SHEEN[2] * g], 0.32 - 0.18 * u)
-      }
+    let base = bedSpot(P, q)
+    // Algunas arraigan al pie de la pared, en el borde del fondo.
+    if (q() < 0.28) {
+      const a = q() * 6.2832, r = wallRadius(P, P.bedY) * (0.85 + q() * 0.15)
+      const x = Math.cos(a) * r, z = Math.sin(a) * r
+      base = { x, y: bedHeight(P, x, z) + 0.3, z }
     }
+    algaeBases.push(base)
+    pushPoint(base.x, base.y, base.z, [0.10, 0.08, 0.05], 1.2, 0)   // disco de fijación
   }
-  scene.add(algaeCloud.mesh)
-  // Vaivén: una onda que viaja por la correa (la punta se retrasa respecto a la
-  // base) más el empuje de la corriente que entra por el portillo. La base, con
-  // peso ~0, queda clavada al holdfast.
+  const kelp = createKelp(algaeBases, q)
+  const kelpGeo = new THREE.BufferGeometry()
+  const kelpPos = new Float32Array(kelp.vertexCount * 3)
+  kelpGeo.setAttribute('position', new THREE.BufferAttribute(kelpPos, 3))
+  kelpGeo.setAttribute('color', new THREE.BufferAttribute(kelp.colors, 3))
+  kelpGeo.setIndex(kelp.index)
+  const kelpMesh = new THREE.Mesh(kelpGeo, new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide, fog: true,
+  }))
+  kelpMesh.frustumCulled = false
+  scene.add(kelpMesh)
   function updateAlgae(agitation) {
-    const t = clock
-    const lean = agitation * 1.6
-    for (let n = 0; n < algaeNodes.length; n++) {
-      const nd = algaeNodes[n]
-      const w = nd.w
-      const s = t * 0.9 + nd.ph
-      const j = nd.i * 3
-      algaeCloud.pos[j] = nd.rx + Math.sin(s + w * 2.2) * 0.85 * w + CURRENT_X * lean * w
-      algaeCloud.pos[j + 1] = Math.min(nd.ry + Math.sin(s * 1.3 + w * 3.0) * 0.16 * w, ALGAE_CAP)
-      algaeCloud.pos[j + 2] = nd.rz + Math.cos(s * 0.85 + w * 2.2) * 0.85 * w + CURRENT_Z * lean * w
-    }
-    algaeCloud.commit()
+    writeKelp(P, kelp, kelpPos, clock, agitation, ALGAE_CAP)
+    kelpGeo.attributes.position.needsUpdate = true
   }
 
   draw.finalizeLines(scene, new THREE.LineBasicMaterial({ vertexColors: true, fog: true }))
@@ -768,32 +730,51 @@ export function createTidepool(container, cfg, agentNames = []) {
 
   // ─── FAUNA MÓVIL ──────────────────────────────────────────────────────────
   const kit = createAgentKit(rc)
+  stage.setResizeHook((m) => {
+    pointUniforms.uProj.value = m.proj
+    kit.setResolution(m.w * m.dpr, m.h * m.dpr)
+  })
+  /** Silueta de sim/creatures.js → caras rellenas y contorno de línea gruesa. */
+  function buildShape(shape) {
+    const group = new THREE.Group()
+    for (const part of shape.tris) {
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3))
+      group.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: part.color, side: THREE.DoubleSide })))
+    }
+    for (const part of shape.lines) group.add(kit.fatLine(part.pos, part.color))
+    group.rotation.order = 'YXZ'
+    return group
+  }
   const n = cfg.fireflies.count
-  const LR = P.bowlRadius * 0.92
   const agents = []
-  const trailColors = []
+  const SCALE = { predator: 1.5, fish: 1.15, benthos: 1.1 }
   // Los slots vienen tipados por `slotClass` del registry: 0–1 cazadores lentos,
-  // 2–13 el cardumen, 14–17 el bentos que camina. La clase decide cómo se mueve.
+  // 2–13 el cardumen, 14–17 el bentos que camina. La clase decide cómo se mueve
+  // y, con el nombre del censo, qué silueta tiene.
   for (let i = 0; i < n; i++) {
     const role = i < 2 ? 'predator' : i < 14 ? 'fish' : 'benthos'
-    const kind = role === 'fish' ? 'strider' : role === 'predator' ? 'orb' : 'pins'
-    const { group, params } = buildSpecies(kind, kit)
-    const baseScale = role === 'predator' ? 1.5 + q() * 0.4 : 0.85 + q() * 0.4
+    const build = shapeFor(role, agentNames[i])
+    const group = buildShape(build())
+    const baseScale = SCALE[role] * (0.85 + q() * 0.3)
     group.scale.setScalar(baseScale)
     scene.add(group)
-    agents.push({
-      group, role, baseScale, idx: i,
-      cage: params.rollMul > 0 ? group.children[0] : null,
-      spinY: params.spinY, homeY: q(), phase: q() * 6.2832,
-    })
-    trailColors.push(role === 'predator' ? 0xff8a3a : role === 'fish' ? 0x9fe8ff : 0x8fd07a)
+    agents.push({ group, role, baseScale, idx: i, phase: q() * 6.2832, name: agentNames[i] })
   }
-  const trails = createTrails(scene, n, trailColors, rc, draw.pointMaterial, 0.2)
   const worldPos = new Float32Array(n * 3)
+  // Una estela por clase: la de los peces es corta, si no el cardumen se vuelve
+  // un ovillo. `subarray` comparte el buffer: cada estela lee su tramo de slots.
+  const fishRc = { ...rc, trailLen: P.fishTrail.len, trailSize: P.fishTrail.size }
+  const trailSets = [
+    [0, 2, 0xff8a3a, rc], [2, 14, 0x9fe8ff, fishRc], [14, n, 0x8fd07a, rc],
+  ].map(([from, to, color, trailRc]) => ({
+    trail: createTrails(scene, to - from, [color], trailRc, draw.pointMaterial, 0.2),
+    view: worldPos.subarray(from * 3, to * 3),
+  }))
 
   // El cardumen: boids en la columna de agua (mismo motor que la laguna).
   const school = createSchools(P.fish, q)
-  // El bentos camina el fondo: roamers normalizados escalados al radio de la taza.
+  // El bentos camina el fondo: roamers normalizados encajados en el piso de la taza.
   const benthos = createRoamers(cfg.wander, n, q)
   let simTime = 0
 
@@ -804,19 +785,28 @@ export function createTidepool(container, cfg, agentNames = []) {
     let fishSlot = 0
     for (let i = 0; i < n; i++) {
       const a = agents[i]
+      if (a.role === 'predator') continue   // los mueve la caza sobre la roca
       if (a.role === 'fish') {
         // Cada slot de pez sigue a un individuo del cardumen.
         const f = school.fish[fishSlot % school.fish.length]
         fishSlot++
-        worldPos[i * 3] = f.x * LR
-        worldPos[i * 3 + 1] = Math.min(f.y, surfaceY - 1.2)
-        worldPos[i * 3 + 2] = f.z * LR
+        const p = fishPoint(P, { x: f.x, y: Math.min(f.y, surfaceY - 1.2), z: f.z })
+        worldPos[i * 3] = p.x; worldPos[i * 3 + 1] = p.y; worldPos[i * 3 + 2] = p.z
+        // La cabeza va por delante: el cuerpo sigue a la velocidad en mundo.
+        const k = P.bowlRadius * 0.92
+        const h = heading(f.vx * k, f.vy, f.vz * k)
+        a.group.rotation.set(h.pitch, h.yaw, 0)
       } else {
-        // Bentos y cazadores: pegados al fondo, con un cabeceo mínimo.
         const r = benthos[i]
-        worldPos[i * 3] = r.x * LR
-        worldPos[i * 3 + 1] = P.bedY + 0.8 + Math.sin(clock * 0.6 + a.phase) * 0.2
-        worldPos[i * 3 + 2] = r.z * LR
+        const p = benthosPoint(P, r.x, r.z)
+        worldPos[i * 3] = p.x
+        worldPos[i * 3 + 1] = p.y - 0.5 + Math.sin(clock * 0.6 + a.phase) * 0.05
+        worldPos[i * 3 + 2] = p.z
+        if (Math.hypot(r.vx, r.vz) > 0.004) {
+          // Las jaibas caminan de lado.
+          const side = a.name === 'jaiba' || a.name === 'pancora' ? Math.PI / 2 : 0
+          a.group.rotation.y = heading(r.vx, 0, r.vz).yaw + side
+        }
       }
     }
   }
@@ -824,18 +814,41 @@ export function createTidepool(container, cfg, agentNames = []) {
   // ─── DEPREDACIÓN ──────────────────────────────────────────────────────────
   // Dos tempos: la estrella de sol repta sin parar (lenta, siempre) y el
   // chungungo cae de golpe (rápido, raro, solo con la poza llena).
+  const ground = (x, z) => rockHeight(P, x, z)
   const stars = []
   for (let i = 0; i < 2; i++) {
-    const a = q() * 6.2832, r = q() * P.bowlRadius * 0.5
-    stars.push(createSeastar(Math.cos(a) * r, Math.sin(a) * r))
+    const a = q() * 6.2832, r = q() * P.bowlRadius * 0.45
+    const x = Math.cos(a) * r, z = Math.sin(a) * r
+    stars.push(createSeastar(x, z, ground(x, z)))
+  }
+  const UP = new THREE.Vector3(0, 1, 0)
+  const _normal = new THREE.Vector3(), _tilt = new THREE.Quaternion(), _turn = new THREE.Quaternion()
+  const starYaw = [q() * 6.2832, q() * 6.2832]
+  /** Acuesta al cazador sobre la roca: su "arriba" es la normal del terreno. */
+  function layOnRock(i, s) {
+    const e = 0.6
+    _normal.set(
+      (ground(s.x - e, s.z) - ground(s.x + e, s.z)) / (2 * e), 1,
+      (ground(s.x, s.z - e) - ground(s.x, s.z + e)) / (2 * e),
+    ).normalize()
+    _tilt.setFromUnitVectors(UP, _normal)
+    _turn.setFromAxisAngle(UP, starYaw[i])
+    agents[i].group.quaternion.copy(_tilt).multiply(_turn)
+    worldPos[i * 3] = s.x + _normal.x * 0.45
+    worldPos[i * 3 + 1] = s.y + _normal.y * 0.45
+    worldPos[i * 3 + 2] = s.z + _normal.z * 0.45
   }
   function huntSeastars(step, predations) {
     for (let i = 0; i < stars.length; i++) {
       const s = stars[i]
-      const ate = updateSeastar(s, musselPatches, step, SEASTAR_CFG)
-      // El slot i (0–1) es un cazador: la estrella MANDA su posición.
-      worldPos[i * 3] = s.x
-      worldPos[i * 3 + 2] = s.z
+      const px = s.x, pz = s.z
+      const ate = updateSeastar(s, musselPatches, step, SEASTAR_CFG, ground)
+      // El caracol mira hacia donde avanza; la estrella no tiene frente.
+      if (agents[i].name === 'loco' && Math.hypot(s.x - px, s.z - pz) > 1e-6) {
+        starYaw[i] = Math.atan2(s.x - px, s.z - pz)
+      }
+      // El slot i (0–1) es un cazador: la caza MANDA su posición.
+      layOnRock(i, s)
       if (ate >= 0) {
         const dx = s.x, dz = s.z
         const dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'right' : 'left') : (dz > 0 ? 'ahead' : 'behind')
@@ -847,21 +860,26 @@ export function createTidepool(container, cfg, agentNames = []) {
 
   // El chungungo: cae desde la superficie, agarra algo y sube. No ocupa slot del
   // censo (nunca se le asigna nombre); es un visitante, y por eso impresiona.
-  const otter = { active: 0, x: 0, z: 0, took: false, group: null }
+  const otter = { active: 0, x: 0, z: 0, dir: 0, took: false, group: null }
   {
-    const { group } = buildSpecies('burst', kit)
-    group.scale.setScalar(2.2)
+    const group = buildShape(otterShape())
+    group.scale.setScalar(1.7)
     group.visible = false
     scene.add(group)
     otter.group = group
   }
+  const OTTER_RUN = 14   // recorrido horizontal de la zambullida
   function updateOtter(step, predations) {
     if (otter.active > 0) {
       otter.active -= step
-      const k = 1 - otter.active / P.otter.diveDur      // 0 → 1
+      const k = Math.min(1, 1 - otter.active / P.otter.diveDur)      // 0 → 1
       // Zambullida: baja, toca el fondo a mitad de camino y vuelve a subir.
-      const depth = Math.sin(Math.min(1, k) * Math.PI)
-      otter.group.position.set(otter.x, surfaceY - depth * (surfaceY - P.bedY - 2), otter.z)
+      const fall = surfaceY - P.bedY - 2
+      const along = (k - 0.5) * OTTER_RUN
+      const dx = Math.cos(otter.dir), dz = Math.sin(otter.dir)
+      otter.group.position.set(otter.x + dx * along, surfaceY - Math.sin(k * Math.PI) * fall, otter.z + dz * along)
+      const h = heading(dx * OTTER_RUN, -Math.cos(k * Math.PI) * Math.PI * fall, dz * OTTER_RUN)
+      otter.group.rotation.set(h.pitch, h.yaw, 0)
       if (!otter.took && k > 0.45) {
         otter.took = true
         predations.push({ hunterIdx: null, dir: 'above', agent: 'chungungo', agentType: 'otter' })
@@ -873,8 +891,10 @@ export function createTidepool(container, cfg, agentNames = []) {
     // Solo aparece con la poza bien llena, y rara vez.
     if (tide < P.otter.minTide) return
     if (q() > P.otter.chancePerSec * step) return
-    const a = q() * 6.2832, r = q() * P.bowlRadius * 0.6
+    // La zambullida entera cabe en el piso de la taza.
+    const a = q() * 6.2832, r = q() * (wallRadius(P, P.bedY) - OTTER_RUN / 2)
     otter.x = Math.cos(a) * r; otter.z = Math.sin(a) * r
+    otter.dir = q() * 6.2832
     otter.active = P.otter.diveDur
     otter.took = false
     otter.group.visible = true
@@ -893,7 +913,7 @@ export function createTidepool(container, cfg, agentNames = []) {
       y: P.bedY + q() * (P.surfaceMax - P.bedY),
       vy: 0.04 + q() * 0.09, phase: q() * 6.2832, flash: 0,
     })
-    planktonCloud.size[i] = 0.07 + q() * 0.1
+    plankton[i].size = planktonCloud.size[i] = 0.07 + q() * 0.1
   }
   scene.add(planktonCloud.mesh)
   // CORRIENTE: el mar entra por el portillo y empuja toda la columna hacia
@@ -906,6 +926,7 @@ export function createTidepool(container, cfg, agentNames = []) {
   }
 
   function updatePlankton(step, bloom, night, agitation) {
+    const flashRate = noctilucaRate(night, impulse)
     const push = currentPush(agitation) * step
     for (let i = 0; i < plankton.length; i++) {
       const p = plankton[i]
@@ -922,8 +943,8 @@ export function createTidepool(container, cfg, agentNames = []) {
         p.x = -CURRENT_X * P.bowlRadius * 0.95 + (q() - 0.5) * 6
         p.z = -CURRENT_Z * P.bowlRadius * 0.95 + (q() - 0.5) * 6
       }
-      // Noctiluca: de noche el plancton agitado suelta un destello azul, RARO.
-      if (night && p.flash <= 0 && q() < 0.0006) p.flash = 1
+      // Noctiluca: de noche el plancton suelta destellos azules; al sacudir, muchos.
+      if (p.flash <= 0 && q() < flashRate * step) p.flash = 1
       if (p.flash > 0) p.flash = Math.max(0, p.flash - step * 1.6)
       const j = i * 3
       planktonCloud.pos[j] = p.x
@@ -934,6 +955,7 @@ export function createTidepool(container, cfg, agentNames = []) {
       planktonCloud.col[j] = 0.09 + p.flash * 0.45
       planktonCloud.col[j + 1] = 0.15 + bloom * 0.20 + p.flash * 0.7
       planktonCloud.col[j + 2] = 0.22 + p.flash * 1.0
+      planktonCloud.size[i] = p.size * (1 + p.flash * 2.2)
     }
     planktonCloud.commit()
   }
@@ -1038,6 +1060,7 @@ export function createTidepool(container, cfg, agentNames = []) {
   let clock = 0
   let tide = 0
   let surfaceY = P.surfaceMax
+  let impulse = 0              // golpe de oleaje de la sacudida; se apaga solo
   function update(swarm, dt, eco) {
     const step = dt || 0.016
     clock += step
@@ -1060,17 +1083,19 @@ export function createTidepool(container, cfg, agentNames = []) {
       waterShared.uTime.value = clock
       waterShared.uSurfaceY.value = surfaceY
       waterShared.uLight.value = Math.min(1, eco.gain * 0.85)
-      // Agitación del oleaje (el `rain` del estado de OLEAJE).
-      waterUniforms.uAgitate.value = eco.rain * 0.8
       // La estación de este mundo es la SURGENCIA; el HUD lee esta etiqueta.
       eco.seasonLabel = surgeLabel(eco.seasonT)
     }
     updateRipples(step)
-    const agitation = eco ? eco.rain : 0
+    impulse = decayImpulse(impulse, step)
+    // Agitación del oleaje (el `rain` del estado de OLEAJE) más la sacudida.
+    const agitation = (eco ? eco.rain : 0) + impulse
+    waterUniforms.uAgitate.value = surfaceAgitation(eco ? eco.rain : 0, impulse)
     updateAnemones(agitation)
     updateLimpets(step)
     updateBarnacles()
     updateAlgae(agitation)
+    kelpMesh.material.color.setScalar(eco ? ambientLight(eco.gain) : 1)
     const light = eco ? Math.min(1, eco.gain * 0.85) : 1
     seaUniforms.uTime.value = clock
     seaUniforms.uLight.value = light
@@ -1080,7 +1105,7 @@ export function createTidepool(container, cfg, agentNames = []) {
     // world sobre la superficie, encima del ojo, a coordenadas de pantalla.
     _snell.set(stage.camera.position.x, surfaceY, stage.camera.position.z).project(stage.camera)
     seaUniforms.uSnellPos.value.set(_snell.x * 0.5 + 0.5, _snell.y * 0.5 + 0.5)
-    const night = light < 0.35
+    const night = eco ? isNight(eco.gain) : false
     // Surgencia: agua fría y rica = floración de plancton (frío = más vida).
     const bloom = eco ? 1 - Math.abs(((eco.seasonT + 0.5) % 1) - 0.25) * 2 : 0.5
     updatePlankton(step, Math.max(0, bloom), night, agitation)
@@ -1096,20 +1121,19 @@ export function createTidepool(container, cfg, agentNames = []) {
     moveFauna(step)
     // La estrella pisa la posición de sus slots antes de que se dibujen.
     huntSeastars(step, predations)
+    updateMussels(step)
     updateOtter(step, predations)
     for (let i = 0; i < n; i++) {
       const a = agents[i]
       a.group.position.set(worldPos[i * 3], worldPos[i * 3 + 1], worldPos[i * 3 + 2])
-      if (a.spinY) a.group.rotation.y += a.spinY * step
-      const pulse = 1 + (swarm ? swarm.flash[i] : 0) * 0.35
-      if (a.cage) a.cage.scale.setScalar(pulse)
-      else a.group.scale.setScalar(a.baseScale * pulse)
+      const pulse = 1 + (swarm ? swarm.flash[i] : 0) * 0.2
+      a.group.scale.setScalar(a.baseScale * pulse)
       // Los peces que rozan la superficie la pican.
       if (a.role === 'fish' && worldPos[i * 3 + 1] > surfaceY - 2.4 && q() < 0.02) {
         spawnRipple(worldPos[i * 3], worldPos[i * 3 + 2], 0.5)
       }
     }
-    trails.update(worldPos)
+    for (const t of trailSets) t.trail.update(t.view)
     updateLabel()
     stage.render(step)
     return predations
@@ -1126,18 +1150,6 @@ export function createTidepool(container, cfg, agentNames = []) {
   const _proj = new THREE.Vector3()
   const _snell = new THREE.Vector3()  // temporal: proyección de la ventana de Snell a pantalla
   let ptrX = null, ptrY = null, _lx = 0, _ly = 0
-  // El lente fisheye mueve la posición VISUAL del agente respecto de su NDC
-  // lógico; sin deshacer esa distorsión, la etiqueta no cae donde se ve el bicho.
-  const _fk = Math.min(rc.fisheye, 0.62)
-  function lensNDC(px, py) {
-    let sx = px, sy = py
-    for (let it = 0; it < 3; it++) {
-      const rn = Math.hypot(sx, sy) / 1.4142
-      const f = (1 - _fk) + _fk * rn * rn
-      sx = px / f; sy = py / f
-    }
-    return [sx, sy]
-  }
   function setPointer(x, y) { ptrX = x; ptrY = y }
 
   function updateLabel() {
@@ -1147,7 +1159,7 @@ export function createTidepool(container, cfg, agentNames = []) {
       for (let i = 0; i < n; i++) {
         _proj.set(worldPos[i * 3], worldPos[i * 3 + 1] + 1.5, worldPos[i * 3 + 2]).project(stage.camera)
         if (_proj.z > 1) continue
-        const [vx, vy] = lensNDC(_proj.x, _proj.y)
+        const [vx, vy] = lensNDC(_proj.x, _proj.y, rc.fisheye)
         const d = Math.hypot(vx - ptrX, vy - ptrY)
         if (d < bestD) { bestD = d; bestI = i; _lx = vx; _ly = vy }
       }
@@ -1170,7 +1182,7 @@ export function createTidepool(container, cfg, agentNames = []) {
       const k = (0.6 + Math.random() * 0.9) * strength
       r.vx += (r.x / m) * k; r.vz += (r.z / m) * k
     }
-    waterUniforms.uAgitate.value = Math.min(1.6, 0.9 + strength * 0.6)
+    impulse = scareImpulse(strength)
     for (let i = 0; i < 6; i++) {
       const a = q() * 6.2832, rr = Math.sqrt(q()) * P.bowlRadius * 0.8
       spawnRipple(Math.cos(a) * rr, Math.sin(a) * rr, 0.8 + strength * 0.4)
