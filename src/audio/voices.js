@@ -9,6 +9,8 @@ const VOICES = new Map([
   ['flamingo', 'honk'], ['bird', 'chirp'], ['vicuna', 'step'], ['predator', 'step'],
   // colmena
   ['queen', 'buzz'], ['forager', 'buzz'], ['nurse', 'buzz'], ['drone', 'buzz'],
+  // musgo: lo que está en el agua suena a gota; lo que camina, a roce menudo
+  ['tardigrade', 'bloop'], ['rotifer', 'bloop'], ['springtail', 'rustle'], ['mite', 'rustle'], ['moss', 'bloop'],
 ])
 
 // Los cazadores de la poza comparten tipo con el zorro, pero no tienen patas.

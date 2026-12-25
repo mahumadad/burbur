@@ -22,7 +22,9 @@ export async function createAudio(cfg) {
   // murmur usa mp3 pre-renderizados por hora; nosotros lo SINTETIZAMOS (más vivo).
   // Cadena: voces graves detuned → filtro con LFO lento (respira) → autopan lento
   //         → reverb largo + delay con feedback → limiter.
-  const droneReverb = new Tone.Reverb({ decay: 20, wet: 0.78 }).connect(busDrone)
+  // Cada segundo de cola cuesta procesador. Con 20 s esta reverb sola pedía un
+  // tercio de un núcleo y el audio se cortaba; el fondo es continuo y con 3 basta.
+  const droneReverb = new Tone.Reverb({ decay: 3, wet: 0.78 }).connect(busDrone)
   const droneDelay = new Tone.FeedbackDelay({ delayTime: 0.75, feedback: 0.48, wet: 0.32 }).connect(busDrone)
   const droneAutoPan = new Tone.AutoPanner({ frequency: 0.03, depth: 0.55 }).start()
   droneAutoPan.connect(droneReverb); droneAutoPan.connect(droneDelay)
@@ -66,7 +68,7 @@ export async function createAudio(cfg) {
   noise.connect(bedFilter)
 
   // Voces de latido: PolySynth suave + reverb compartido.
-  const flashReverb = new Tone.Reverb({ decay: 5, wet: 0.5 }).connect(busActivity)
+  const flashReverb = new Tone.Reverb({ decay: 2, wet: 0.5 }).connect(busActivity)
   const flashGain = new Tone.Gain(Tone.dbToGain(cfg.audio.volumes.flash)).connect(flashReverb)
   const synth = new Tone.PolySynth(Tone.Synth, {
     oscillator: { type: 'triangle' },
@@ -242,6 +244,7 @@ export async function createAudio(cfg) {
       else if (extra === 'honk') { caw(t, 0.12); caw(t + 0.2, 0.1) }
       else if (extra === 'chirp') chirp(1500, 1900 + rand() * 300, 0.07, t)
       else if (extra === 'step') { thud.triggerAttackRelease(55 + rand() * 25, 0.14, t); rustleEnv.triggerAttackRelease(0.1, t + 0.02) }
+      else if (extra === 'rustle') rustleEnv.triggerAttackRelease(0.06, t)
       else if (extra === 'buzz') buzzEnv.triggerAttackRelease(0.16, t)
     } else if (type === 'flying_animal') {
       if (/owl|nightjar|tucúquere|tucuquere|lechuza|concón|concon/.test(n)) { hoot(260 + rand() * 60, 0.35, t); hoot(240, 0.4, t + 0.5) }

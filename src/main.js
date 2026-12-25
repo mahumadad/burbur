@@ -50,6 +50,9 @@ async function start() {
   // iOS silencia el Web Audio con el switch de silencio; esto lo desbloquea
   // DENTRO del gesto del tap (debe ir antes del primer await).
   unlockIOSAudio()
+  // Búfer de audio de 0,2 s: responde un poco después, pero no se
+  // entrecorta cuando el computador está ocupado.
+  Tone.setContext(new Tone.Context({ latencyHint: 0.2 }))
   await Tone.start()
   // Piezas GLOBALES (persisten entre mundos): audio, ambiente, ecosistema, HUD.
   const audio = await createAudio(CONFIG)
