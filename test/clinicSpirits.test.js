@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createClinic, stepClinic, doorAngle } from '../src/sim/clinicField.js'
-import { angelAt, angelCount, flowerAt, giftAt, smokeAt } from '../src/sim/clinicSpirits.js'
+import { angelAt, angelCount, flowerAt, giftAt, smokeAt, spineAt } from '../src/sim/clinicSpirits.js'
 import { CONFIG, slotClass } from '../src/worlds/clinic/definition.js'
 
 function seeded(seed) {
@@ -314,6 +314,80 @@ describe('la sala llena de flores', () => {
     const all = Array.from({ length: CONFIG.bloom.count }, (_, i) => flowerAt(CONFIG, st, i, {}))
     const mean = (list) => list.reduce((a, f) => a + f.k, 0) / list.length
     expect(mean(all.filter((f) => reach(f) < 16))).toBeGreaterThan(mean(all.filter((f) => reach(f) > 26)) + 0.3)
+  })
+})
+
+describe('la gran boa negra', () => {
+  const viewer = 0.4
+  it('pasa a veces: nunca en los primeros dos minutos, y a lo más ocupa un quinto del tiempo', () => {
+    for (const seed of [2, 7]) {
+      let on = 0, trips = 0, was = false
+      tour(seed, 1500, (st) => {
+        const { active } = st.great
+        if (active) { on++; expect(st.t).toBeGreaterThan(120) }
+        if (active && !was) trips++
+        was = active
+      })
+      expect(trips).toBeGreaterThanOrEqual(3)
+      expect(on / 15000).toBeLessThan(0.2)
+    }
+  })
+  it('entra por el fondo, sube por la bóveda sobre quien mira y sale por otra puerta', () => {
+    let first = null, last = null, top = 0, over = 0
+    tour(7, 420, (st) => {
+      if (!st.great.active) return
+      const p = spineAt(CONFIG, st.great, 0, {})
+      if (reach(p) > CONFIG.hall.radius) { if (first) last ??= { ...p }; return }
+      first ??= { ...p }
+      top = Math.max(top, p.y)
+      if (Math.cos(Math.atan2(p.z, p.x) - viewer) > 0.9) over = Math.max(over, p.y)
+    }, { dt: 0.05, viewer })
+    const a = (p) => Math.atan2(p.z, p.x)
+    expect(Math.cos(a(first) - viewer)).toBeLessThan(-0.65)
+    expect(top).toBeGreaterThan(30)
+    expect(over).toBeGreaterThan(28)
+    expect(Math.cos(a(first) - a(last))).toBeLessThan(0.8)
+  })
+  it('todo su cuerpo va seguido, sin chocar columnas, ni el piso, ni la cámara', () => {
+    let seen = 0
+    tour(7, 420, (st) => {
+      if (!st.great.active) return
+      let was = null
+      for (let k = 0; k <= 40; k++) {
+        const p = spineAt(CONFIG, st.great, (k / 40) * CONFIG.great.long, {})
+        if (was) {
+          const gap = Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z)
+          expect(gap).toBeGreaterThan(CONFIG.great.long / 40 * 0.6)
+          expect(gap).toBeLessThan(CONFIG.great.long / 40 * 1.05)
+        }
+        was = { ...p }
+        if (reach(p) > CONFIG.hall.radius) continue
+        seen++
+        expect(toColumn(p)).toBeGreaterThan(4.6 + CONFIG.great.girth)
+        expect(p.y).toBeGreaterThan(CONFIG.great.girth + 1)
+        expect(Math.hypot(p.x - Math.cos(viewer) * 23.4, p.y - 16.4, p.z - Math.sin(viewer) * 23.4)).toBeGreaterThan(9)
+      }
+    }, { viewer, dt: 0.2 })
+    expect(seen).toBeGreaterThan(1000)
+  })
+  it('el ambiente se pone pesado con ella y se alivia cuando se va, siempre de a poco', () => {
+    let peak = 0, jump = 0, was = 0
+    const { state } = tour(7, 420, (st) => {
+      peak = Math.max(peak, st.great.weight)
+      jump = Math.max(jump, Math.abs(st.great.weight - was)); was = st.great.weight
+      if (!st.great.active && st.great.idle > 12) expect(st.great.weight).toBe(0)
+    })
+    expect(peak).toBe(1)
+    expect(jump).toBeLessThan(0.03)
+    expect(state.great.trips).toBeGreaterThan(0)
+  })
+  it('nadie más entra mientras está: ni dorados, ni espíritus, ni ángeles', () => {
+    let on = false
+    tour(5, 900, (st) => {
+      if (st.great.active && !on) for (const who of [st.spirit, st.angel, st.visit]) expect(who.active).toBe(false)
+      on = st.great.active
+      if (on) for (const who of [st.spirit, st.angel, st.visit]) expect(who.active).toBe(false)
+    })
   })
 })
 

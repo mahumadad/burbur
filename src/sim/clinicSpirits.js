@@ -47,6 +47,8 @@ export function createSpirits(cfg, seed) {
     spirit: { active: false, wait: Infinity, t: 0, form: null, k: 0, x: 0, y: 0, z: 0, heading: 0, a: 0, way: 1 },
     angel: { active: false, wait: Infinity, t: 0, form: null, from: 0, turn: 2, base: 0 },
     ember: { k: 0, t: 0, x: 0, y: 0, z: 0, from: null },
+    // La gran boa: `rests` son los descansos desde su última pasada.
+    great: { active: false, wait: Infinity, t: 0, idle: 0, trips: 0, rests: 0, weight: 0, route: null },
     // `t` son los segundos que le quedan de efecto; `k`, cuánto se nota.
     spell: { k: 0, t: 0, mode: 'oro' },
     // Lo que hace la visita: `n` cuenta cuántas van; la primera siempre es una purga.
@@ -171,6 +173,66 @@ function stepEmber(state, own, cfg, dt, tell) {
   tell('enter', { target: 'brasa', mode: 'oro' })
   waft(state, own, 'gloria')
   tell('smoke', { target: 'gloria' })
+}
+
+// ─── La gran boa negra ─────────────────────────────────────────────────────
+// La madre boa de los relatos del río y del monte (Yacumama, Sachamama), de un negro que
+// se traga la luz. Entra por una puerta, sube por la bóveda, pasa sobre quien mira y se va.
+
+/** Su camino entero: puntos seguidos y a qué distancia de la puerta queda cada uno. */
+function layRoute(cfg, from, way) {
+  const { ring, low, high } = cfg.great, wall = cfg.hall.radius
+  const turn = TAU + TAU / cfg.hall.doors, a0 = doorAngle(cfg, from), knots = []
+  const put = (a, r, y) => knots.push([Math.cos(a) * r, y, Math.sin(a) * r])
+  for (const r of [wall + 8, wall, 44, 35, 28]) put(a0, r, low - 1)
+  const steps = 22
+  for (let i = 1; i < steps; i++) {
+    const u = i / steps, rise = Math.sin(Math.PI * u) ** 2
+    put(a0 + way * turn * u, ring + 1.2 * Math.sin(u * 40), low + (high - low) * smooth(rise * 1.15))
+  }
+  for (const r of [28, 35, 44, wall, wall + 8]) put(a0 + way * turn, r, low - 1)
+  // Catmull-Rom entre nudos, y el largo acumulado para recorrerlo a paso parejo.
+  const points = [], at = [0]
+  for (let i = 1; i < knots.length - 2; i++) {
+    for (let j = 0; j < 14; j++) {
+      const u = j / 14, [p0, p1, p2, p3] = knots.slice(i - 1, i + 3)
+      points.push([0, 1, 2].map((c) => 0.5 * (2 * p1[c] + (p2[c] - p0[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u * u + (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * u ** 3)))
+    }
+  }
+  for (let i = 1; i < points.length; i++) at.push(at[i - 1] + Math.hypot(...points[i].map((v, c) => v - points[i - 1][c])))
+  return { points, at, long: at[at.length - 1] }
+}
+
+/** El punto del cuerpo que va a `behind` unidades de la punta. Afuera de la sala sigue derecho. */
+export function spineAt(cfg, great, behind, out) {
+  const { points, at, long } = great.route, d = great.t * cfg.great.speed - behind
+  let i = 0, hi = at.length - 2
+  while (i < hi) { const m = (i + hi + 1) >> 1; if (at[m] <= d) i = m; else hi = m - 1 }
+  const u = (d - at[i]) / (at[i + 1] - at[i]), a = points[i], b = points[i + 1] // u se sale de 0..1 en las puntas
+  out.x = a[0] + (b[0] - a[0]) * u
+  out.y = a[1] + (b[1] - a[1]) * u
+  out.z = a[2] + (b[2] - a[2]) * u
+  out.d = d
+  return out
+}
+
+function stepGreat(state, own, cfg, dt, tell) {
+  const { great: g } = own, { speed, long, easeSec } = cfg.great
+  if (!g.active) {
+    g.wait -= dt
+    g.idle += dt
+    if (g.wait <= 0 && !own.spirit.active && !own.angel.active && !state.visit.active) {
+      const way = own.rand() < 0.5 ? -1 : 1
+      Object.assign(g, { active: true, wait: Infinity, t: 0, idle: 0, rests: 0, trips: g.trips + 1, route: layRoute(cfg, doorAt(cfg, behind(state, own) + Math.PI / 8), way) })
+      tell('great')
+    }
+  } else {
+    g.t += dt
+    if (g.t * speed > g.route.long + long) g.active = false
+  }
+  // El peso llega con la cabeza y empieza a irse cuando ya va saliendo.
+  const inside = g.active && g.t * speed < g.route.long + long * 0.4
+  g.weight = toward(g.weight, inside ? 1 : 0, dt / easeSec)
 }
 
 // ─── Lo que pasa junto a la camilla ────────────────────────────────────────
@@ -304,11 +366,17 @@ export function stepSpirits(state, own, cfg, dt, tell) {
   // Aprovechan el rato en que no hay seres dorados.
   const resting = !state.visit.active
   if (resting && !own.resting) {
-    const pass = rand() < cfg.angels.chance
+    const { great } = own
+    great.rests++
+    const heavy = great.rests >= cfg.great.rests[great.trips ? 1 : 0] && (!great.trips || rand() < cfg.great.chance || great.rests >= cfg.great.rests[2])
+    if (heavy) great.wait = 4 // y ese descanso es solo de ella
+    const pass = !heavy && rand() < cfg.angels.chance
     if (pass) own.angel.wait = between(cfg.angels.after, rand)
-    if (rand() < cfg.spirits.chance || !pass) own.spirit.wait = between(cfg.spirits.after, rand)
+    if (!heavy && (rand() < cfg.spirits.chance || !pass || !own.spirits.last)) // el primero no se hace esperar
+      own.spirit.wait = between(cfg.spirits.after, rand)
   }
   own.resting = resting
+  stepGreat(state, own, cfg, dt, tell)
   stepSpirit(state, own, cfg, dt, tell)
   stepAngel(state, own, cfg, dt, tell)
   stepEmber(state, own, cfg, dt, tell)

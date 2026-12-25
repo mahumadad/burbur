@@ -480,26 +480,79 @@ export const SHADE_FRAG = `
     gl_FragColor = vec4(col, 1.0);
   }`
 
-/** Filtro de pantalla. Pliegue: la imagen se espeja en ocho gajos, desde el borde hacia
+// La gran boa: un negro que se traga la luz. El dibujo de rombos y las escamas solo se
+// encienden de a ratos, en una onda que le recorre el lomo.
+export const BOA_VERT = `
+  attribute float aPart; varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying float vPart;
+  void main(){
+    vUv = uv; vPart = aPart; vN = normalize(mat3(modelMatrix) * normal);
+    vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`
+export const BOA_FRAG = `
+  ${COMMON}
+  varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying float vPart;
+  void main(){
+    vec3 n = normalize(vN), V = normalize(cameraPosition - vW);
+    if (vPart > 0.5) {
+      gl_FragColor = vec4(mix(vec3(1.0, 0.34, 0.02), vec3(1.0, 0.92, 0.55), 0.5 + 0.5 * sin(uClock * 3.0 + vW.y)), 1.0);
+      return;
+    }
+    float rim = pow(1.0 - abs(dot(n, V)), 2.6);
+    // Escamas: filas corridas media celda.
+    vec2 p = vec2(vUv.x * 26.0, vUv.y * 2.1); p.x += 0.5 * mod(floor(p.y), 2.0);
+    vec2 f = fract(p) - 0.5;
+    float edge = smoothstep(0.30, 0.50, length(f * vec2(1.0, 0.85)));
+    // Rombos sobre el lomo (uv.x = 0.25 es arriba).
+    float back = abs(vUv.x - 0.25) * 4.0;
+    float zig = abs(fract(vUv.y / 7.0) - 0.5) * 2.0;
+    float line = 1.0 - smoothstep(0.05, 0.10, abs(back - 0.12 - zig * 0.72));
+    float inner = 1.0 - smoothstep(0.03, 0.06, abs(back - 0.02 - zig * 0.42));
+    float wave = pow(0.5 + 0.5 * sin(vUv.y * 0.20 - uClock * 1.5), 3.0);
+    vec3 hue = pal(0.02 + 0.16 * dot(n, V) + vUv.y * 0.012 + uClock * 0.02);
+    vec3 col = vec3(0.006, 0.004, 0.014);
+    col += hue * edge * (0.10 + 0.40 * rim);
+    col += (GOLD * line + hue * inner) * (0.55 + 0.95 * wave) * step(0.001, vUv.y);
+    col += mix(vec3(0.35, 0.20, 1.0), hue, 0.4) * rim * 1.5;
+    gl_FragColor = vec4(col * uGain, 1.0);
+  }`
+
+/** Filtro de pantalla. Peso: la imagen se hunde y se tuerce, y se va la luz. Pliegue: la imagen se espeja en ocho gajos, desde el borde hacia
  * el centro. Sol: todo se vuelve oro y solo quedan siluetas. */
 export const FOLD_SHADER = {
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     varying vec2 vUv;
-    uniform sampler2D tDiffuse; uniform float uFold, uAspect, uT, uSun;
+    uniform sampler2D tDiffuse; uniform float uFold, uAspect, uT, uSun, uWeight;
+    // Aire espeso: todo tiembla lento, y más lejos del centro.
+    vec2 sag(vec2 uv){
+      vec2 c = uv - 0.5; float r = length(c);
+      vec2 w = vec2(sin(uv.y * 9.0 + uT * 0.9) + 0.5 * sin(uv.y * 23.0 - uT * 1.4), cos(uv.x * 7.0 - uT * 0.7) + 0.5 * sin(uv.x * 19.0 + uT * 1.1));
+      float beat = 0.6 + 0.4 * sin(uT * 1.9);
+      return 0.5 + c * (1.0 - uWeight * (0.05 + 0.03 * beat) * (1.0 - r)) + w * uWeight * 0.0075 * (0.35 + r * 1.6);
+    }
+    vec3 seen(vec2 uv){
+      if (uWeight < 0.003) return texture2D(tDiffuse, uv).rgb;
+      // Los colores se despegan hacia los bordes.
+      vec2 at = sag(uv), off = (at - 0.5) * 0.010 * uWeight;
+      return vec3(texture2D(tDiffuse, at + off).r, texture2D(tDiffuse, at).g, texture2D(tDiffuse, at - off).b);
+    }
     void main(){
-      vec4 base = texture2D(tDiffuse, vUv);
-      if (uFold < 0.003 && uSun < 0.003) { gl_FragColor = base; return; }
+      if (uFold < 0.003 && uSun < 0.003 && uWeight < 0.003) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
+      vec3 base = seen(vUv);
       vec2 c = (vUv - 0.5) * vec2(uAspect, 1.0);
       float r = length(c), seg = 6.28318 / 8.0;
       float a = mod(atan(c.y, c.x) + uT * 0.05, seg);
       a = abs(a - seg * 0.5) + 1.5708 - seg * 0.25;
       vec2 q = vec2(cos(a), sin(a)) * r / vec2(uAspect, 1.0) + 0.5;
       q = abs(q); q = 1.0 - abs(1.0 - q);   // fuera de cuadro, se espeja
-      vec3 folded = texture2D(tDiffuse, q).rgb;
+      vec3 folded = seen(q);
       float k = uFold * smoothstep(0.62 - uFold * 0.55, 0.80 - uFold * 0.45, r);
-      vec3 col = mix(base.rgb, folded, k);
+      vec3 col = mix(base, folded, k);
       float lum = dot(col, vec3(0.35, 0.5, 0.15));
+      // Se va la luz desde los bordes y queda un violeta hondo; lo encendido se salva.
+      vec3 deep = mix(vec3(lum) * vec3(0.52, 0.30, 0.95), col, 0.45) * mix(1.0, 0.42, smoothstep(0.2, 1.0, r)) + col * smoothstep(0.55, 1.0, lum) * 0.25;
+      col = mix(col, deep, uWeight);
       float ray = 0.5 + 0.5 * sin(atan(c.y, c.x) * 18.0 + uT * 0.12) * sin(atan(c.y, c.x) * 7.0 - uT * 0.09);
       vec3 gold = mix(vec3(0.93, 0.50, 0.08), vec3(1.0, 0.90, 0.56), exp(-r * 1.7) * 0.85 + 0.12 * ray);
       gold *= 0.80 + 0.26 * smoothstep(0.02, 0.55, lum);

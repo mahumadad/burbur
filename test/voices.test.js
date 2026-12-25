@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { drag, warp } from '../src/audio/warp.js'
 import { extraVoice } from '../src/audio/voices.js'
 import { createAudio } from '../src/audio/engine.js'
 import { CONFIG } from '../src/config.js'
@@ -27,7 +28,8 @@ vi.mock('tone', () => {
     return self
   }
   const names = ['Limiter', 'Gain', 'Reverb', 'FeedbackDelay', 'AutoPanner', 'Filter', 'LFO', 'FatOscillator', 'Noise',
-    'PolySynth', 'Panner', 'AmplitudeEnvelope', 'Synth', 'Oscillator', 'MembraneSynth', 'NoiseSynth']
+    'PolySynth', 'Panner', 'AmplitudeEnvelope', 'Synth', 'Oscillator', 'MembraneSynth', 'NoiseSynth',
+    'Delay', 'WaveShaper']
   return {
     ...Object.fromEntries(names.map((n) => [n, function (opts) {
       const made = node(n, opts)
@@ -275,5 +277,67 @@ describe('el motor toca el ícaro', () => {
     expect(plugged()).toBeGreaterThan(idle)
     play(audio, 9, null)
     expect(plugged()).toBe(idle)
+  })
+})
+
+describe('el sonido cuando pasa la gran boa', () => {
+  afterEach(() => { vi.useRealTimers(); clock.t = 0 })
+  it('la deformación se construye recién cuando pesa, y al aliviarse se desconecta', async () => {
+    vi.useFakeTimers()
+    built.length = 0; wires.clear(); clock.t = 0
+    const audio = await createAudio(CONFIG), out = built.find((b) => b.kind === 'Limiter').node
+    const reaches = (n, seen = new Set()) => n === out || (!seen.has(n) && !!seen.add(n) && [...(wires.get(n) ?? [])].some((to) => reaches(to, seen)))
+    const bent = () => built.filter((b) => b.kind === 'Delay' && reaches(b.node)).length
+    audio.weigh(0); audio.weigh(undefined)
+    expect(built.filter((b) => b.kind === 'Delay')).toHaveLength(0)
+    audio.weigh(0.4); audio.weigh(1)
+    expect(built.filter((b) => b.kind === 'Delay')).toHaveLength(1)
+    expect(bent()).toBe(1)
+    vi.advanceTimersByTime(60000)
+    expect(bent()).toBe(1) // aguanta todo lo que ella tarde
+    audio.weigh(0)
+    vi.advanceTimersByTime(3000)
+    expect(bent()).toBe(0)
+  })
+  it('con peso el ícaro se canta más grave', async () => {
+    vi.useFakeTimers()
+    built.length = 0; wires.clear(); clock.t = 0
+    const audio = await createAudio(CONFIG)
+    const lowest = (weight) => {
+      played.length = 0
+      for (let i = 0; i < 2400; i++) { clock.t += 1 / 60; audio.trance(0.8, weight); vi.advanceTimersByTime(1000 / 60) }
+      return Math.min(...played.filter((p) => p.kind === 'Synth').map((p) => p.args[0]))
+    }
+    expect(lowest(1)).toBeLessThan(lowest(0) * 0.9)
+  })
+  it('sin peso nada cambia; con peso se apaga lo claro y todo se vuelve grave y turbio', () => {
+    expect(warp(0)).toMatchObject({ dry: 1, wet: 0, detune: 0, stretch: 1 })
+    let was = warp(0)
+    for (const w of [0.25, 0.5, 0.75, 1]) {
+      const now = warp(w)
+      expect(now.dry).toBeLessThan(was.dry)
+      expect(now.wet).toBeGreaterThan(was.wet)
+      expect(now.cutoff).toBeLessThan(was.cutoff)
+      expect(now.detune).toBeLessThan(was.detune)
+      expect(now.stretch).toBeGreaterThan(was.stretch)
+      was = now
+    }
+    expect(was.detune).toBeGreaterThanOrEqual(-700) // más abajo ya no se reconoce el canto
+    expect(was.cutoff).toBeGreaterThan(300)
+  })
+  it('nunca suena más fuerte que antes: la mezcla no pasa de uno', () => {
+    for (let w = 0; w <= 1; w += 0.05) expect(warp(w).dry + warp(w).wet).toBeLessThanOrEqual(1.0001)
+    expect(warp(7)).toEqual(warp(1))
+    expect(warp(-3)).toEqual(warp(0))
+    expect(warp(undefined)).toEqual(warp(0))
+  })
+  it('una frase cantada con peso es la misma frase, más lenta y más grave', () => {
+    const phrase = { span: 4, notes: [{ at: 0, len: 1, hz: 220, vel: 0.5, voice: 'voz' }, { at: 2, len: 0.5, vel: 0.3, voice: 'shacapa' }] }
+    expect(drag(phrase, 0)).toEqual(phrase)
+    const slow = drag(phrase, 1), { stretch, detune } = warp(1)
+    expect(slow.span).toBeCloseTo(4 * stretch, 6)
+    expect(slow.notes.map((n) => n.at)).toEqual([0, 2 * stretch])
+    expect(slow.notes[0].hz).toBeCloseTo(220 * 2 ** (detune / 1200), 6)
+    expect(slow.notes[1].hz).toBeUndefined()
   })
 })

@@ -7,11 +7,11 @@
 // a menudo como gente pequeña y fuerte; la enfermedad es algo que está en el cuerpo
 // (flema, virotes) y se saca; y un pajarito se comió los gusanos de un enfermo.
 
-import { angelAt, between, createSpirits, doorAngle, smooth, stepSpirits, toward } from './clinicSpirits.js'
+import { angelAt, between, createSpirits, doorAngle, smooth, spineAt, stepSpirits, toward } from './clinicSpirits.js'
 
 export { doorAngle }
 const TAU = Math.PI * 2
-export const EVENT_KINDS = ['arrive', 'tend', 'depart', 'fold', 'gaze', 'rise', 'purge', 'clean', 'sun', 'spirit', 'enter', 'angel', 'smoke', 'gift', 'bloom']
+export const EVENT_KINDS = ['arrive', 'tend', 'depart', 'fold', 'gaze', 'rise', 'purge', 'clean', 'sun', 'spirit', 'enter', 'angel', 'smoke', 'gift', 'bloom', 'great']
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
 export const floorOf = (cfg, seasonT) => cfg.floors[Math.floor((((seasonT % 1) + 1) % 1) * cfg.floors.length)]
@@ -79,7 +79,7 @@ export function createClinic(cfg, slotClass, rand = Math.random) {
     said: {},
   }
   const own = createSpirits(cfg, golden[0].seed)
-  Object.assign(state, { own, spirit: own.spirit, angel: own.angel, ember: own.ember, spell: own.spell, smoke: own.smoke, gift: own.gift, bloom: own.bloom })
+  Object.assign(state, { own, spirit: own.spirit, angel: own.angel, ember: own.ember, spell: own.spell, smoke: own.smoke, gift: own.gift, bloom: own.bloom, great: own.great })
   plan(state, cfg, cfg.golden.firstAfter, rand)
   place(state, cfg)
   return state
@@ -125,7 +125,10 @@ function stepVisit(state, cfg, dt, events, rand) {
       v.from = (Math.floor((state.viewer / TAU + 0.5) * doors) + (state.golden[0].seed < 0.5 ? 0 : 1) + 2 * doors) % doors
       v.to = (v.from + v.turn + doors) % doors
     }
-    v.wait -= dt
+    // Con la gran boa adentro, o por entrar, nadie abre otra puerta: la espera corre, pero no se cumple.
+    const hold = state.great.active || state.great.wait < Infinity
+    if (!hold) v.wait -= dt
+    else if (v.wait > 3) v.wait = Math.max(3, v.wait - dt)
     if (v.wait > 0) return
     v.active = true
     v.t = 0
@@ -178,6 +181,13 @@ function stepDoors(state, cfg, dt) {
     if (angel.active && !cfg.angels.forms[angel.form].group) {
       const at = angelAt(cfg, angel, 0, _angel)
       if (Math.hypot(at.x, at.z) > 26 && Math.cos(Math.atan2(at.z, at.x) - d.a) > 0.97) want = 1
+    }
+    if (state.great.active) {
+      // Una puerta para la cabeza y otra para la cola; ninguna se cierra sobre su cuerpo.
+      for (let k = 0; k <= 10; k++) {
+        const at = spineAt(cfg, state.great, (k / 10) * cfg.great.long, _angel)
+        if (Math.hypot(at.x, at.z) > 30 && Math.cos(Math.atan2(at.z, at.x) - d.a) > 0.97) want = 1
+      }
     }
     // También se abre para dejar salir lo que se va.
     for (const s of state.shades) if (s.k > 0 && s.door === i && Math.hypot(s.x, s.z) > 24) want = Math.max(want, 0.5)
@@ -291,14 +301,14 @@ function place(state, cfg) {
 }
 
 function stepDoctors(state, cfg, dt) {
-  const { viewer, spirit, angel, gift, bloom, spell } = state
+  const { viewer, spirit, angel, gift, bloom, spell, great } = state
   const guests = state.golden.filter((g) => g.visible && Math.hypot(g.x, g.z) < 34)
-  const show = guests.length > 0 || spirit.active || angel.active || gift.active || bloom.t >= 0 || spell.k > 0
+  const show = guests.length > 0 || spirit.active || angel.active || gift.active || bloom.t >= 0 || spell.k > 0 || great.active
   const ease = 1 - Math.exp(-1.1 * dt)
   if (!show) state.round += dt * cfg.doctor.turn // hacen su ronda en los ratos de calma
   for (const d of state.doctors) {
     d.r += ((guests.length ? cfg.doctor.back : cfg.doctor.ring) - d.r) * ease
-    d.bow += ((guests.length ? 1 : 0) - d.bow) * ease
+    d.bow += (Math.max(guests.length ? 1 : 0, great.weight * 1.3) - d.bow) * ease
     // Se corre a un lado si uno le viene encima.
     let push = 0
     for (const g of spirit.active ? [...guests, spirit] : guests) {
@@ -313,7 +323,7 @@ function stepDoctors(state, cfg, dt) {
       const a = d.a + state.round - viewer, off = Math.atan2(Math.sin(a), Math.cos(a))
       // Se queda con el costado que eligió aunque quien mira se mueva un poco.
       if (!d.side || d.side * off < -0.6) d.side = off < 0 ? -1 : 1
-      push += d.side * 0.75 * Math.max(0, 1 - (d.side * off) / 1.4)
+      push += d.side * 0.75 * (1 - (d.side * off) / Math.PI)
     } else d.side = 0
     d.push += (push - d.push) * ease
   }

@@ -35,7 +35,7 @@ generated from math at runtime.
 | 🦩 | **Salar** (salar) | An Atacama salt flat: flamingos marching in step, vicuñas, a hunting fox, geysers |
 | 🐝 | **Colmena** (hive) | A comb seen face-on: the queen laying, larvae growing cell by cell, waggle dances that point at the flowers, wasp raids that cost lives |
 | 🌿 | **Musgo** (moss) | A Valdivian rainforest at millimetre scale: moss that browns and reopens with each drop, tardigrades drying into tuns, fern sporangia firing like catapults |
-| 👁️ | **Clínica** (clinic) | A visionary clinic after Amazonian *vegetalismo*: golden healers, chariots, phoenixes and bees pass through, spirits step into the patient, biblical angels cross the hall, flowers or dark things come out, and an ícaro is sung in the dark |
+| 👁️ | **Clínica** (clinic) | A visionary clinic after Amazonian *vegetalismo*: golden healers, chariots, phoenixes and bees pass through, spirits step into the patient, biblical angels cross the hall, flowers or dark things come out, a great black boa climbs the vault and bends light and sound, and an ícaro is sung in the dark |
 
 Each world runs the **same clock** but reads it differently: in the forest the
 clock is the hour of the day; in the cell it is the cell cycle; in the neuron it

@@ -2,6 +2,7 @@ import { extraVoice } from './voices.js'
 import * as Tone from 'tone'
 import { flashToFreq } from './scale.js'
 import { createIcaro } from './icaro.js'
+import { drag, warp } from './warp.js'
 import { createFaunaSamples } from './samples.js'
 
 /**
@@ -39,9 +40,12 @@ export async function createAudio(cfg) {
   //   FONDO    = el drone ambiental.
   //   MUNDO    = el clima: truenos, viento (cama de ruido) y lluvia.
   //   ACTIVIDAD = la vida: fauna (síntesis + samples), grillos, búho, latidos.
-  const busDrone = new Tone.Gain(1).connect(limiter)
-  const busWeather = new Tone.Gain(1).connect(limiter)
-  const busActivity = new Tone.Gain(1).connect(limiter)
+  // Todo se junta en `mesa`: de ahí sale limpio, o deformado cuando algo pesa (`weigh`).
+  const clean = new Tone.Gain(1).connect(limiter)
+  const mesa = new Tone.Gain(1).connect(clean)
+  const busDrone = new Tone.Gain(1).connect(mesa)
+  const busWeather = new Tone.Gain(1).connect(mesa)
+  const busActivity = new Tone.Gain(1).connect(mesa)
   // Samples reales de fauna (CC). Si el agente tiene sample cargado, suena el
   // real; si no, cae a las voces sintéticas de abajo. Van a la capa ACTIVIDAD.
   const faunaSamples = createFaunaSamples(busActivity)
@@ -515,7 +519,7 @@ export async function createAudio(cfg) {
   let trance = null, tranceOn = false
   const AHEAD = 0.2
   /** Se llama en cada cuadro con la intensidad 0..1, o `null` donde no hay música. */
-  function setTrance(k) {
+  function setTrance(k, weight = 0) {
     const on = k !== null && k !== undefined
     if (on !== tranceOn) {
       tranceOn = on
@@ -533,7 +537,7 @@ export async function createAudio(cfg) {
       trance.next = now + 0.05
     }
     if (trance.next < now + AHEAD) {
-      const { notes, span } = trance.score.next(k), from = trance.next
+      const { notes, span } = drag(trance.score.next(k), weight), from = trance.next
       trance.queue.push(...notes.map((n) => ({ ...n, at: from + n.at })))
       trance.next = from + span
     }
@@ -542,6 +546,46 @@ export async function createAudio(cfg) {
       if (n.at < now) continue
       try { trance.play(n, n.at) } catch (_) {}
     }
+  }
+
+  // ─── El peso: toda la mezcla se hunde, se tuerce y se arrastra ────────────
+  // Se construye la primera vez que hace falta, y solo gasta mientras pesa.
+  function buildWeight() {
+    const tail = new Tone.Gain(0)
+    const dark = new Tone.Filter(2600, 'lowpass').connect(tail)
+    dark.Q.value = 1.6
+    // Un poco de aspereza, como un parlante que no da más.
+    const dirt = new Tone.WaveShaper((x) => Math.tanh(x * 2.4) / 1.6).connect(dark)
+    // La afinación se marea: un retardo que se alarga y se acorta.
+    const wow = new Tone.Delay(0.06, 0.2).connect(dirt)
+    new Tone.LFO({ frequency: 0.37, min: 0.03, max: 0.09 }).start().connect(wow.delayTime)
+    mesa.connect(wow)
+    // Ella: graves que baten entre sí, con armónicos para que también los dé un parlante
+    // chico, y el roce de las escamas.
+    const body = new Tone.Gain(0).connect(dirt)
+    for (const hz of [droneRoot * 1.5, droneRoot * 1.518, droneRoot * 3.18]) new Tone.Oscillator(hz, 'sawtooth').start().connect(body)
+    const scales = new Tone.Gain(0).connect(tail)
+    const belly = new Tone.Filter(260, 'bandpass').connect(scales)
+    belly.Q.value = 1.3
+    new Tone.LFO({ frequency: 0.43, min: 140, max: 520 }).start().connect(belly.frequency)
+    new Tone.Noise('pink').start().connect(belly)
+    return { out: outlet(tail, limiter), tail, dark, body, scales }
+  }
+  let heavy = null, load = 0
+  /** Se llama en cada cuadro con el peso 0..1. */
+  function weigh(w) {
+    const next = Math.min(1, Math.max(0, w || 0))
+    if (next === load || (Math.abs(next - load) < 0.01 && next > 0 && next < 1)) return
+    load = next
+    heavy ??= buildWeight()
+    const { dry, wet, cutoff, detune } = warp(load)
+    heavy.out.hold(load > 0)
+    clean.gain.rampTo(dry, 0.2)
+    heavy.tail.gain.rampTo(wet, 0.2)
+    heavy.dark.frequency.rampTo(cutoff, 0.2)
+    heavy.body.gain.rampTo(0.11 * load, 0.2)
+    heavy.scales.gain.rampTo(0.5 * load, 0.2)
+    for (const v of droneVoices) v.detune.rampTo(detune, 0.2)
   }
 
   // Faders de las 3 capas (los sliders del HUD). El balance interno de cada
@@ -559,7 +603,7 @@ export async function createAudio(cfg) {
   return {
     triggerFlash, setWind, cricket, owl, accent, fauna, insect, thunder,
     setRain, drip, setDroneVol, setWeatherVol, setActivityVol, setMood, rattle,
-    spike, setThrob, setWeatherBed, trance: setTrance,
+    spike, setThrob, setWeatherBed, trance: setTrance, weigh,
     surge, bubble, stoneKnock,
   }
 }

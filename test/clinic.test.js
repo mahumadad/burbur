@@ -299,6 +299,29 @@ describe('escena de la CLÍNICA', () => {
     // La luz del cuerpo también alcanza a la sala.
     expect(named(stage.scene, 'piso').material.uniforms.uSpell).toBe(uSpell)
   })
+  it('la gran boa se dibuja solo cuando pasa; la sala se oscurece y la escena avisa cuánto pesa', () => {
+    const { world, stage, state } = make()
+    const eco = ecoFor(), body = named(stage.scene, 'gran-boa'), head = named(stage.scene, 'gran-boa-cabeza')
+    const { uWeight } = stage.passes[0].uniforms
+    world.update(swarm, 0.05, eco)
+    expect(body.visible || head.visible).toBe(false)
+    expect(eco.weight).toBe(0)
+    state.visit.wait = 60
+    state.great.wait = 0
+    for (let i = 0; i < 360; i++) world.update(swarm, 0.05, eco)
+    expect(state.great.active).toBe(true)
+    expect(body.visible && head.visible).toBe(true)
+    expect(uWeight.value).toBe(1)
+    expect(eco.weight).toBe(1)
+    const { position, normal } = body.geometry.attributes
+    for (const v of [...position.array, ...normal.array]) if (!Number.isFinite(v)) throw new Error('NaN en la boa')
+    // La cabeza va en la punta del cuerpo, y el cuerpo tiene grosor.
+    const mid = new Vector3(), around = 18, ring = 40
+    for (let k = 0; k < around; k++) mid.add(new Vector3().fromBufferAttribute(position, ring * (around + 1) + k))
+    mid.divideScalar(around)
+    expect(new Vector3().fromBufferAttribute(position, ring * (around + 1)).distanceTo(mid)).toBeGreaterThan(1)
+    expect(new Vector3().fromBufferAttribute(position, 0).distanceTo(head.position)).toBeLessThan(6)
+  })
   it('las bendiciones se dibujan: mariposas de oro o flores, y la sala entera cuando toca', () => {
     const { world, stage, state } = make()
     run(world, 1)

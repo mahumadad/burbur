@@ -41,6 +41,9 @@ export const CONFIG = {
     chance: 0.7, after: [9, 13], sec: 22, ring: 19, emberSec: 3,
     forms: { serafin: { y: 10.5 }, querubin: { y: 7.2 }, ofanim: { y: 11 }, guardianes: { y: 5, group: 4 } },
   },
+  // La gran boa negra. `rests` = en qué descanso pasa la primera vez, cuántos espera
+  // después como mínimo y como máximo. Con ella adentro el ambiente pesa.
+  great: { rests: [3, 3, 6], chance: 0.35, long: 72, girth: 2.1, speed: 7, ring: 20, low: 8, high: 33, easeSec: 6 },
   // Lo que pasa cuando un ser dorado atiende, si no es una purga: `count` flores o mariposas.
   gifts: { sec: 13, count: 44, flySec: 5 },
   // La sala llena de flores: `climb` = qué parte trepa por las columnas.
@@ -62,7 +65,7 @@ export const CONFIG = {
   gaze: { firstAfter: 22, everySec: [34, 58], sec: 6 },
   glyphs: 260,
   // Segundos mínimos entre dos avisos del mismo tipo en el registro.
-  cadence: { arrive: 10, tend: 10, depart: 10, fold: 20, gaze: 25, rise: 20, purge: 15, clean: 15, sun: 20, spirit: 10, enter: 1, angel: 10, smoke: 12, gift: 10, bloom: 20 },
+  cadence: { arrive: 10, tend: 10, depart: 10, fold: 20, gaze: 25, rise: 20, purge: 15, clean: 15, sun: 20, spirit: 10, enter: 1, angel: 10, smoke: 12, gift: 10, bloom: 20, great: 60 },
   // `flow` velocidad del dibujo, `warp` cuánto ondula, `hue` giro de color,
   // `fold` cuánto se apura el próximo pliegue.
   weathers: {
@@ -220,6 +223,7 @@ export const LEXICON = {
     spirit: (ctx, ev) => line(`Se abre una puerta y ${SPIRITS[ev.target] ?? 'entra un espíritu'}.`, 'llega un espíritu'),
     enter: (ctx, ev) => line(`${INTO[ev.target] ?? 'Algo entra en el paciente'}; ${ev.mode === 'colores' ? 'le corren todos los colores' : 'queda de oro'}.`, 'entra en el paciente'),
     gift: (ctx, ev) => line(`${GIFTS[ev.target] ?? 'Algo bueno pasa en la camilla'}.`, 'una bendición'),
+    great: () => line('Se espesa el aire y los cantos se hunden: entra la gran boa negra, y va a recorrer hasta el cielo.', 'la gran boa negra'),
     bloom: () => line('La sala entera se llena de flores, desde la camilla hasta las columnas.', 'todo florece'),
     angel: (ctx, ev) => line(`${ANGELS[ev.target] ?? 'Pasa un ángel'}.`, 'pasa un ángel'),
     smoke: (ctx, ev) => line(`${SMOKES[ev.target] ?? 'Pasa un humo'}.`, 'pasa un humo'),
