@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createCages } from '../render/engine/cages.js'
 import { createStage } from '../render/stage.js'
 import { portraitOrbit } from '../render/stageOptions.js'
 import { lensNDC } from '../render/lens.js'
@@ -910,7 +911,20 @@ export function createSalarScene(container, cfg, agentNames = []) {
   const flamingoSlots = state.flamingoSlots, vicunaSlots = slotsOf('vicuna'), birdSlots = slotsOf('bird')
   const beat = (slots, k) => (k < slots.length ? flashOf[slots[k]] || 0 : 0)
 
+  // La figura ciñe solo el CUERPO: cuello, patas, orejas y cola salen de ella, que es
+  // lo que deja reconocer al animal. Se llama justo después de dibujarlo, así que usa
+  // su misma pose. Medidas en unidades del animal.
+  const cages = createCages(scene, { max: 40, width: 1.2 })
+  function encase(kind, color, f, u, across, high, long, k, spin = 0) {
+    cages.put(kind, {
+      x: wx(f, 0), y: wy(u), z: wz(f, 0), fx: sh, fy: 0, fz: ch,
+      across: across * size, high: high * size, long: long * size, spin,
+    }, color, k)
+  }
+  const WRAP_PINK = [1.0, 0.80, 0.88], WRAP_GOLD = [1.0, 0.86, 0.50], WRAP_SKY = [0.70, 0.95, 1.0]
+
   function drawAnimals(dt, clock) {
+    cages.begin()
     rods.begin(); balls.begin(); cones.begin(); ripples.begin()
     wings = 0
     const { birds } = state.flock
@@ -918,6 +932,7 @@ export function createSalarScene(container, cfg, agentNames = []) {
       const b = birds[i], flash = beat(flamingoSlots, i)
       const moving = walking(b, dt)
       drawFlamingo(b, state.flock.mode === 'march' ? 1 : moving, flash)
+      encase('octa', WRAP_PINK, -0.35, 3.35, 1.25, 1.35, 2.3, 0.75 + flash * 0.5)
       if (b.y > 0) continue
       const t = (clock * 0.5 + jitter(i, 6)) % 1
       ring(b.x, b.z, 0.07, 0.5 + t * 1.5, RIPPLE, 0.20 * (1 - t))
@@ -927,14 +942,22 @@ export function createSalarScene(container, cfg, agentNames = []) {
     for (let i = 0; i < f.vicunas.length; i++) {
       const v = f.vicunas[i], flash = beat(vicunaSlots, i)
       drawVicuna(v, walking(v, dt), flash)
+      encase('box', WRAP_GOLD, -0.1, 2.3, 0.85, 0.95, 1.6, 0.8 + flash * 0.5)
       if (flash > 0.03) ring(v.x, v.z, 0.1, 1 + (1 - flash) * 2.2, BEAT_GOLD, flash * 0.6)
     }
     const foxBeat = flashOf[state.foxSlot] || 0
     drawFox(f.fox, walking(f.fox, dt), foxBeat)
+    encase('wedge', BEAT_RUST, 0.05, 1.3 - f.fox.crouch * 0.55, 0.8, 0.75, 1.45, 0.9 + foxBeat * 0.5)
     if (foxBeat > 0.03) ring(f.fox.x, f.fox.z, 0.1, 1 + (1 - foxBeat) * 2.2, BEAT_RUST, foxBeat * 0.7)
     drawVizcacha(f.vizcacha)
+    if (f.vizcacha.mode !== 'hidden' && f.vizcacha.mode !== 'gone') encase('octa', WRAP_GOLD, 0.05, 0.6, 0.85, 0.95, 1.15, 0.7)
     drawSuri(f.suri)
-    for (let i = 0; i < f.gulls.length; i++) drawGull(f.gulls[i], beat(birdSlots, i))
+    encase('ico', WRAP_SKY, -0.25, 2.45, 1.15, 1.1, 1.65, 0.7, clock * 0.15)
+    for (let i = 0; i < f.gulls.length; i++) {
+      drawGull(f.gulls[i], beat(birdSlots, i))
+      encase('octa', WRAP_SKY, 0, 0.05, 0.6, 0.6, 1.5, 0.8)
+    }
+    cages.commit()
     rods.commit(); balls.commit(); cones.commit(); ripples.commit()
     wingGeo.setDrawRange(0, wings * 3)
     wingGeo.attributes.position.needsUpdate = true
@@ -1121,6 +1144,7 @@ export function createSalarScene(container, cfg, agentNames = []) {
   // ─── Encuadre por formato: en vertical la cámara se aleja ─────────────────
   stage.setResizeHook((m) => {
     uProj.value = m.proj
+    cages.setResolution(m.w * m.dpr, m.h * m.dpr)
     const next = portraitOrbit(baseOrbit, camera.aspect)
     const k = next / fitted
     fitted = next

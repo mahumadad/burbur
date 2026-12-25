@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createCages } from '../render/engine/cages.js'
 import { createStage } from '../render/stage.js'
 import { lensNDC } from '../render/lens.js'
 import { createDraw, createPointCloud, createLineBuffer } from '../render/engine/points.js'
@@ -595,6 +596,15 @@ export function createVentScene(container, cfg, agentNames = []) {
   // ─── FAUNA: cada clase con su silueta, dibujada con líneas y puntos ───────
   const skin = createLineBuffer(18 * 150, lineMat())
   const flesh = createPointCloud(18 * 96, bodyDraw.pointMaterial)
+  // Una figura tenue alrededor de cada uno, que se enciende con su latido.
+  // [jaula, medio ancho, medio alto, medio largo, altura del centro]
+  const cages = createCages(world, { max: 18, width: 0.9, opacity: 0.75 })
+  const WRAP = {
+    crab: ['hex', 1.55, 0.7, 1.75, 0.2],
+    shrimp: ['octa', 0.75, 0.95, 1.6, 0.15],
+    fish: ['octa', 0.7, 0.85, 2.3, 0],
+    octopus: ['ico', 1.55, 1.6, 1.55, 0.3],
+  }
   const shine = createPointCloud(18, glowDraw.pointMaterial)
   world.add(skin.mesh, flesh.mesh, shine.mesh)
   let dots = 0
@@ -749,6 +759,7 @@ export function createVentScene(container, cfg, agentNames = []) {
 
   function drawLife(clock, dt, swarm) {
     skin.begin()
+    cages.begin()
     dots = 0
     const turn = 1 - Math.exp(-5 * dt)
     for (let i = 0; i < state.life.length; i++) {
@@ -768,12 +779,18 @@ export function createVentScene(container, cfg, agentNames = []) {
         dim[k] = col[k] * 0.45
       }
       SHAPES[c.type](c, clock)
+      const [kind, across, high, long, lift] = WRAP[c.type], s = frame.k * (1 + flash * 0.1)
+      cages.put(kind, {
+        x: c.x, y: c.y + lift * s, z: c.z, fx: frame.hx, fy: 0, fz: frame.hz,
+        across: across * s, high: high * s, long: long * s, spin: c.type === 'octopus' ? clock * 0.2 + c.seed * 6 : 0,
+      }, look.bio, 0.3 + flash * 0.7)
       // Bioluminiscencia: el latido del enjambre.
       setPoint(shine, i, c.x, c.y + 0.4, c.z,
         look.bio[0] * flash * 0.5, look.bio[1] * flash * 0.5, look.bio[2] * flash * 0.5, 1 + flash * 3.5)
     }
     flesh.mesh.geometry.setDrawRange(0, dots)
     skin.commit()
+    cages.commit()
     flesh.commit()
     shine.commit()
   }
@@ -924,6 +941,7 @@ export function createVentScene(container, cfg, agentNames = []) {
   stage.setResizeHook((m) => {
     bodyDraw.uniforms.uProj.value = m.proj
     glowDraw.uniforms.uProj.value = m.proj
+    cages.setResolution(m.w * m.dpr, m.h * m.dpr)
     for (const u of projUniforms) u.uProj.value = m.proj
     // Se escala la distancia actual, así se respeta el zoom de quien mira.
     const next = fitDistance(camera.aspect)

@@ -7,6 +7,7 @@ import { tideLevel, isNight, scareImpulse, decayImpulse, surfaceAgitation, nocti
 import { anemoneOpen } from '../sim/anemone.js'
 import { createLimpet, updateLimpet, LIMPET_CFG } from '../sim/limpet.js'
 import { createAgentKit } from './engine/agents3d.js'
+import { createCages } from './engine/cages.js'
 import { createTrails } from './engine/trails.js'
 import { createSchools, updateSchools, scatterFish } from '../sim/fish.js'
 import { createRoamers, updateRoamers } from '../sim/wander.js'
@@ -730,9 +731,11 @@ export function createTidepool(container, cfg, agentNames = []) {
 
   // ─── FAUNA MÓVIL ──────────────────────────────────────────────────────────
   const kit = createAgentKit(rc)
+  const cages = createCages(scene, { max: 20, width: 1.2 })
   stage.setResizeHook((m) => {
     pointUniforms.uProj.value = m.proj
     kit.setResolution(m.w * m.dpr, m.h * m.dpr)
+    cages.setResolution(m.w * m.dpr, m.h * m.dpr)
   })
   /** Silueta de sim/creatures.js → caras rellenas y contorno de línea gruesa. */
   function buildShape(shape) {
@@ -760,6 +763,29 @@ export function createTidepool(container, cfg, agentNames = []) {
     group.scale.setScalar(baseScale)
     scene.add(group)
     agents.push({ group, role, baseScale, idx: i, phase: q() * 6.2832, name: agentNames[i] })
+  }
+  // La figura que envuelve a cada uno: [jaula, medio ancho, medio alto, medio largo,
+  // altura del centro, color]. Ceñida, para que el animal se siga leyendo adentro.
+  const WRAP = {
+    fish: ['octa', 0.75, 1.0, 1.95, 0, [0.35, 0.95, 1.0]],
+    sun: ['hex', 2.75, 0.55, 2.75, 0.3, [1.0, 0.62, 0.25]],
+    snail: ['wedge', 1.15, 1.1, 1.75, 0.75, [0.95, 0.85, 0.65]],
+    urchin: ['ico', 1.95, 1.75, 1.95, 0.6, [0.85, 0.5, 1.0]],
+    crab: ['box', 1.85, 0.75, 1.75, 0.35, [1.0, 0.5, 0.3]],
+    otter: ['hex', 0.95, 0.95, 3.2, -0.05, [1.0, 0.9, 0.75]],
+  }
+  const wrapFor = (role, name) => (role === 'fish' ? WRAP.fish
+    : name === 'loco' || name === 'caracol negro' ? WRAP.snail
+      : role === 'predator' ? WRAP.sun : name === 'erizo' ? WRAP.urchin : WRAP.crab)
+  const _ahead = new THREE.Vector3(), _above = new THREE.Vector3()
+  function wrap(group, [kind, across, high, long, lift, color], k, spin = 0) {
+    const s = group.scale.x
+    _ahead.set(0, 0, 1).applyQuaternion(group.quaternion)
+    _above.set(0, 1, 0).applyQuaternion(group.quaternion).multiplyScalar(lift * s)
+    cages.put(kind, {
+      x: group.position.x + _above.x, y: group.position.y + _above.y, z: group.position.z + _above.z,
+      fx: _ahead.x, fy: _ahead.y, fz: _ahead.z, across: across * s, high: high * s, long: long * s, spin,
+    }, color, k)
   }
   const worldPos = new Float32Array(n * 3)
   // Una estela por clase: la de los peces es corta, si no el cardumen se vuelve
@@ -1133,6 +1159,15 @@ export function createTidepool(container, cfg, agentNames = []) {
         spawnRipple(worldPos[i * 3], worldPos[i * 3 + 2], 0.5)
       }
     }
+    cages.begin()
+    for (let i = 0; i < n; i++) {
+      const a = agents[i], shape = wrapFor(a.role, a.name)
+      // Las figuras sin frente giran lento sobre sí mismas; al latir se encienden.
+      const turning = shape === WRAP.sun || shape === WRAP.urchin
+      wrap(a.group, shape, 0.55 + light * 0.2 + (swarm ? swarm.flash[i] : 0) * 0.6, turning ? clock * 0.15 + a.phase : 0)
+    }
+    if (otter.group.visible) wrap(otter.group, WRAP.otter, 0.7)
+    cages.commit()
     for (const t of trailSets) t.trail.update(t.view)
     updateLabel()
     stage.render(step)
