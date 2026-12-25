@@ -5,7 +5,7 @@ escenario concreto sin esperar a que el reloj del mundo dé la vuelta. Los flags
 se combinan entre sí y aceptan alias en inglés y español. Se aplican al recargar
 la página.
 
-> El reloj es el mismo para los doce mundos, pero cada uno lo lee distinto (hora
+> El reloj es el mismo para los trece mundos, pero cada uno lo lee distinto (hora
 > del día / ritmo de la célula / etapa de sueño / ciclo de humedad). Por eso
 > `weather` y `phase` usan un **vocabulario distinto por mundo** (ver más abajo),
 > mientras que los knobs numéricos (`temperatura`, `rain`, `wind`…) valen en todos.
@@ -149,6 +149,16 @@ suyos; un clima que no existe en el mundo activo se ignora.
 | `sol filtrado` | 0.00 | 0.05 | +2 | 0.10 |
 | `sequía` | 0.00 | 0.45 | +6 | 0.00 |
 
+**Clínica** (el "clima" es la geometría que se ve)
+
+| `weather=` | lluvia | tensión | Δtemp | niebla |
+|---|---|---|---|---|
+| `quietud` | 0.00 | 0.05 | 0 | 0.02 |
+| `marea de color` | 0.10 | 0.18 | +1 | 0.05 |
+| `respiración` | 0.05 | 0.10 | 0 | 0.05 |
+| `caleidoscopio` | 0.20 | 0.50 | +3 | 0.08 |
+| `lluvia de glifos` | 0.90 | 0.30 | +1 | 0.05 |
+
 ---
 
 ## Variables de texto: `phase` (`hora`, `fase`)
@@ -172,20 +182,20 @@ cualquier mundo sin saber el nombre).
 | 10 | `golden hour` | `efferocytosis` | `REM burst` | `anochecer` | `vaciante nocturna` |
 | 11 | `dusk` | `recovery` | `waking` | `relente` | `madrugada` |
 
-| # | Cosmos | Fumarola | Salar | Colmena | Musgo |
-|---|---|---|---|---|---|
-| 0 | `periastro` | `boca en calma` | `noche helada` | `medianoche` | `noche de rocío` |
-| 1 | `salida del periastro` | `primer latido` | `madrugada` | `madrugada` | `madrugada empapada` |
-| 2 | `primera cuadratura` | `presión en alza` | `alba` | `antes del alba` | `alba con gotas` |
-| 3 | `alejamiento` | `primer hervor` | `salida del sol` | `amanecer` | `primer rayo` |
-| 4 | `arco exterior` | `chorro` | `mañana` | `mañana` | `mañana húmeda` |
-| 5 | `víspera del apoastro` | `chorro pleno` | `media mañana` | `media mañana` | `sol entre hojas` |
-| 6 | `apoastro` | `derrame` | `mediodía` | `mediodía` | `mediodía seco` |
-| 7 | `regreso lento` | `reflujo` | `sol de la tarde` | `primera tarde` | `siesta del musgo` |
-| 8 | `arco de vuelta` | `enfriamiento` | `tarde ventosa` | `media tarde` | `tarde dorada` |
-| 9 | `segunda cuadratura` | `goteo mineral` | `atardecer` | `atardecer` | `luz rasante` |
-| 10 | `caída hacia la estrella` | `silencio tibio` | `crepúsculo` | `anochecer` | `anochecer fresco` |
-| 11 | `víspera del periastro` | `víspera del latido` | `noche estrellada` | `noche cerrada` | `noche quieta` |
+| # | Cosmos | Fumarola | Salar | Colmena | Musgo | Clínica |
+|---|---|---|---|---|---|---|
+| 0 | `periastro` | `boca en calma` | `noche helada` | `medianoche` | `noche de rocío` | `sala de espera` |
+| 1 | `salida del periastro` | `primer latido` | `madrugada` | `madrugada` | `madrugada empapada` | `primer zumbido` |
+| 2 | `primera cuadratura` | `presión en alza` | `alba` | `antes del alba` | `alba con gotas` | `umbral` |
+| 3 | `alejamiento` | `primer hervor` | `salida del sol` | `amanecer` | `primer rayo` | `crisálida` |
+| 4 | `arco exterior` | `chorro` | `mañana` | `mañana` | `mañana húmeda` | `ruptura` |
+| 5 | `víspera del apoastro` | `chorro pleno` | `media mañana` | `media mañana` | `sol entre hojas` | `pasillos vivos` |
+| 6 | `apoastro` | `derrame` | `mediodía` | `mediodía` | `mediodía seco` | `consulta` |
+| 7 | `regreso lento` | `reflujo` | `sol de la tarde` | `primera tarde` | `siesta del musgo` | `contacto` |
+| 8 | `arco de vuelta` | `enfriamiento` | `tarde ventosa` | `media tarde` | `tarde dorada` | `enseñanza` |
+| 9 | `segunda cuadratura` | `goteo mineral` | `atardecer` | `atardecer` | `luz rasante` | `descenso` |
+| 10 | `caída hacia la estrella` | `silencio tibio` | `crepúsculo` | `anochecer` | `anochecer fresco` | `eco` |
+| 11 | `víspera del periastro` | `víspera del latido` | `noche estrellada` | `noche cerrada` | `noche quieta` | `regreso` |
 
 ---
 

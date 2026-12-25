@@ -3,7 +3,7 @@ import { WORLDS, worldById } from '../src/worlds/registry.js'
 import { createCensus } from '../src/sim/agents.js'
 
 describe('registro de mundos', () => {
-  it.each(['cosmos', 'vent', 'salar', 'hive', 'moss'])('%s está registrado', (id) => {
+  it.each(['cosmos', 'vent', 'salar', 'hive', 'moss', 'clinic'])('%s está registrado', (id) => {
     expect(worldById(id).id).toBe(id)
   })
   it('ids y acentos no se repiten', () => {

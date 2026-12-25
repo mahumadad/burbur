@@ -1,9 +1,10 @@
 # burbur
 
 **Living aerial-view worlds, entirely procedural, in the browser.**
-Twelve little worlds that breathe — a forest, a lagoon, a city, a cell, a fungal
+Thirteen little worlds that breathe — a forest, a lagoon, a city, a cell, a fungal
 colony, a cortical network, a tide pool, a planetary system, a hydrothermal vent,
-a high-Andean salt flat, a beehive and a millimetre-scale moss forest — each with its own day, weather,
+a high-Andean salt flat, a beehive, a
+millimetre-scale moss forest and a vegetalista clinic — each with its own day, weather,
 fauna, events and synthesized soundscape. Nothing is a pre-made model or
 texture: every blade of grass, every ripple, every call and every drone is
 generated from math at runtime.
@@ -13,12 +14,12 @@ generated from math at runtime.
 > **A homage, not a copy.** burbur is an independent, open-source tribute to the
 > feeling of [murmur.living](https://murmur.living). It is **not affiliated with
 > murmur** and contains **none of its code or assets** — everything here was
-> written from scratch. The name, the twelve worlds, the Chilean fauna, the cell /
+> written from scratch. The name, the thirteen worlds, the Chilean fauna, the cell /
 > fungus / neuron worlds and all the sound are original to this project.
 
 ---
 
-## The twelve worlds
+## The thirteen worlds
 
 | | World | What lives there |
 |---|---|---|
@@ -26,7 +27,7 @@ generated from math at runtime.
 | 💧 | **Laguna** (lagoon) | Wetland: herons that dive for fish, black-necked swans, coipo, the Chilean frog |
 | 🟧 | **Ciudad** (city) | Streets, glowing towers, pigeons, strays, sakura, streetlights that wake at night |
 | ⬡ | **Célula** (cell) | A macrophage crawling on a substrate: organelles on rails, mitosis, phagocytosis |
-| 🍄 | **Micelio** (mycelium) | A *Pleurotus* colony foraging a decaying log, trapping nematodes, fruiting |
+| 🍄 | **Micelio** (mycelium) | Two fungal colonies at war over a rotting log, lit by their own mushrooms: glowing bells, amber lanterns, red parasols and ink caps that fruit, shed spores and wither |
 | ⚛️ | **Neurona** (neuron) | A cortical microcircuit: pyramidal cells, interneurons, spikes and slow waves |
 | 🌊 | **Poza** (tidepool) | A Chilean rocky-shore tide pool seen from *underwater*: sea stars stalking mussels, anemones opening with the tide, a diving otter |
 | ☄️ | **Cosmos** (cosmos) | A young planetary system: tilted, off-centre orbits, comets with ion and dust tails, eclipses, captures, the Southern Cross |
@@ -34,6 +35,7 @@ generated from math at runtime.
 | 🦩 | **Salar** (salar) | An Atacama salt flat: flamingos marching in step, vicuñas, a hunting fox, geysers |
 | 🐝 | **Colmena** (hive) | A comb seen face-on: the queen laying, larvae growing cell by cell, waggle dances that point at the flowers, wasp raids that cost lives |
 | 🌿 | **Musgo** (moss) | A Valdivian rainforest at millimetre scale: moss that browns and reopens with each drop, tardigrades drying into tuns, fern sporangia firing like catapults |
+| 👁️ | **Clínica** (clinic) | A visionary clinic after Amazonian *vegetalismo*: golden healers, chariots, phoenixes and bees pass through, dark things leave the patient, and an ícaro is sung in the dark |
 
 Each world runs the **same clock** but reads it differently: in the forest the
 clock is the hour of the day; in the cell it is the cell cycle; in the neuron it
@@ -92,12 +94,16 @@ Tone) so it can be unit-tested. The interesting ones:
   uncoiling from an Archimedean spiral (`frond.js`), sporangia that fire **only
   while drying** (`sporangium.js`), and tardigrades, rotifers, springtails and
   velvet mites (`mossFauna.js`).
+- **The mushrooms of Micelio**: troops sprout from living hyphae or bare soil, open,
+  shed spores and wither, faster when it is wet (`flush.js`).
+- **The clinic**: visits, purges and a golden sun that floods the room
+  (`clinicField.js`); its music is composed phrase by phrase (`audio/icaro.js`).
 - **Trees**: seasonal **phenology** (`phenology.js`, `treeLife.js`) — buds, leaf
   and blossom growth, autumn colour, and leaf-fall driven by rain and wind.
 
 ### 3. World adapters (`src/worlds/registry.js`)
 
-The registry is where a generic engine becomes twelve specific worlds. Each entry
+The registry is where a generic engine becomes thirteen specific worlds. Each entry
 is an **adapter**: it declares the world's `build()` function, its **census**
 (who lives there, `src/sim/agents.js`), its **ecosystem profile** (how the
 shared clock and weather are re-interpreted — `src/sim/ecosystem.js`), its audio

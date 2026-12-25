@@ -1,0 +1,287 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { PerspectiveCamera, Vector3, Scene, Matrix4 } from 'three'
+import { CONFIG, CENSUS, LEXICON, PROFILE, slotClass } from '../src/worlds/clinic/definition.js'
+import { EVENT_KINDS, createClinic, stepClinic } from '../src/sim/clinicField.js'
+import { lensNDC } from '../src/render/lens.js'
+import { CONFIG as APP } from '../src/config.js'
+import { createCensus } from '../src/sim/agents.js'
+import { createEventEngine } from '../src/sim/events.js'
+import { narrate } from '../src/sim/narrator.js'
+import { extraVoice } from '../src/audio/voices.js'
+import { createClinicScene } from '../src/worlds/clinic.js'
+
+// El escenario real necesita WebGL; este doble conserva escena y cámara de three.
+const stages = vi.hoisted(() => [])
+const worlds = vi.hoisted(() => [])
+vi.mock('../src/sim/clinicField.js', async (importOriginal) => {
+  const real = await importOriginal()
+  return { ...real, createClinic: (...args) => { const s = real.createClinic(...args); worlds.push(s); return s } }
+})
+vi.mock('../src/render/stage.js', () => ({
+  createStage: (container, cfg) => {
+    const { orbR, phi, theta, target: at } = cfg.stage.camera
+    const camera = new PerspectiveCamera(93.2, container.clientWidth / container.clientHeight, 0.5, 900)
+    const target = new Vector3(...at)
+    camera.position.set(orbR * Math.sin(phi) * Math.cos(theta), orbR * Math.cos(phi), orbR * Math.sin(phi) * Math.sin(theta))
+    camera.lookAt(target)
+    const passes = []
+    cfg.stage.addPass({ addPass: (p) => passes.push(p) })
+    const stage = {
+      scene: new Scene(), camera, passes, disposed: 0,
+      metrics: { w: container.clientWidth, h: container.clientHeight, ox: 0, oy: 0, dpr: 1, proj: 425 },
+      controls: { target }, labelEl: { style: {}, textContent: '' },
+      setResizeHook: (fn) => { stage.onResize = fn; fn(stage.metrics) },
+      flash: () => {}, resize: () => {}, render: () => {}, dispose: () => { stage.disposed++ },
+    }
+    stages.push(stage)
+    return stage
+  },
+}))
+
+function seeded(seed) {
+  let s = seed >>> 0
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 }
+}
+const ecoFor = (weather = 'quietud') => ({
+  weather, seasonT: 0.3, activity: 0.7, gain: 1.1, light: [1, 1, 1], phaseIndex: 6, phaseT: 0, temperature: 34,
+  rain: PROFILE.weatherData[weather].rain, fog: PROFILE.weatherData[weather].fog,
+})
+
+describe('léxico y censo de la CLÍNICA', () => {
+  const ctx = { phase: PROFILE.phases[6], weather: 'caleidoscopio' }
+  it('hay nombres de sobra para que nadie se repita, y todos tienen voz', () => {
+    const { visible } = createCensus(CENSUS, 18, seeded(1), null, slotClass, true)
+    expect(new Set(visible.map((v) => v.name)).size).toBe(18)
+    for (const { type } of CENSUS) expect(extraVoice(type)).not.toBe(null)
+  })
+  it('cada suceso tiene frase y cadencia, con y sin nombre', () => {
+    expect(Object.keys(LEXICON.byKind).sort()).toEqual([...EVENT_KINDS].sort())
+    for (const kind of EVENT_KINDS) {
+      expect(CONFIG.cadence[kind]).toBeGreaterThan(0)
+      for (const agent of ['ser dorado Alba', undefined]) {
+        const out = narrate({ type: 'moment', kind, agent }, ctx, () => 0.5, LEXICON)
+        expect(out.log.length).toBeGreaterThan(10)
+        expect(out.log + out.short).not.toMatch(/undefined/)
+      }
+    }
+  })
+  it('la llegada cuenta quién viene: cada forma tiene su frase', () => {
+    const lines = Object.keys(CONFIG.golden.forms).map((target) => narrate({ type: 'moment', kind: 'arrive', agent: 'ser dorado Alba', target }, ctx, () => 0.5, LEXICON).log)
+    expect(new Set(lines).size).toBe(5)
+    expect(lines[2]).toMatch(/carruaje/)
+    expect(lines[3]).toMatch(/fénix/)
+    expect(lines[4]).toMatch(/abeja/)
+  })
+  it('lo que tiene un verbo en singular tiene nombre en singular', () => {
+    for (const { name } of CENSUS) expect(name).not.toMatch(/^(los|las) /)
+  })
+  it('el registro narra todo sin huecos', () => {
+    const rand = seeded(3)
+    const engine = createEventEngine(createCensus(CENSUS, 18, rand, null, slotClass), { baseRate: 40, ambientProb: 0.35, lexicon: LEXICON }, rand)
+    let n = 0
+    for (let i = 0; i < 300; i++) {
+      for (const e of engine.update(0.5, { time: i, ...ctx, activity: 1, changedTime: i % 40 === 0, changedWeather: false })) {
+        n++
+        expect(e.log).not.toMatch(/undefined|NaN/)
+      }
+    }
+    expect(n).toBeGreaterThan(500)
+  })
+})
+
+describe('encuadre de la CLÍNICA', () => {
+  it('nadie se cruza pegado a la cámara', () => {
+    const rand = seeded(5)
+    const state = createClinic(CONFIG, slotClass, rand)
+    const { orbR, phi, target } = CONFIG.stage.camera
+    const lens = { r: orbR * Math.sin(phi), y: target[1] + orbR * Math.cos(phi) }
+    for (let i = 0; i < 2400; i++) {
+      stepClinic(state, CONFIG, 0.1, ecoFor(), rand)
+      for (const s of [...state.eyes, ...state.serpents]) {
+        expect(Math.hypot(Math.hypot(s.x, s.z) - lens.r, s.y - lens.y)).toBeGreaterThan(4)
+      }
+      for (const d of state.doctors) expect(lens.r - Math.hypot(d.x, d.z)).toBeGreaterThan(4)
+    }
+  })
+  it('la cámara no sale de la sala ni choca con las columnas', () => {
+    expect(CONFIG.stage.orbit.maxDist).toBeLessThan(CONFIG.hall.columns - 2)
+  })
+})
+
+describe('escena de la CLÍNICA', () => {
+  const names = Array.from({ length: 18 }, (_, i) => `individuo ${i}`)
+  const swarm = { flash: new Float32Array(18) }
+  beforeEach(() => { vi.spyOn(Math, 'random').mockImplementation(seeded(91)) })
+  afterEach(() => { vi.restoreAllMocks() })
+  const make = (w = 1440, h = 900) => {
+    const box = { clientWidth: w, clientHeight: h }
+    const world = createClinicScene(box, APP, names)
+    return { world, box, stage: stages.at(-1), state: worlds.at(-1) }
+  }
+  const run = (world, sec, weather) => { for (let i = 0; i < Math.round(sec / 0.05); i++) world.update(swarm, 0.05, ecoFor(weather)) }
+  const named = (scene, name) => {
+    const found = scene.getObjectByName(name)
+    expect(found, `falta ${name} en la escena`).toBeDefined()
+    return found
+  }
+  const at = (mesh, i) => { const m = new Matrix4(); mesh.getMatrixAt(i, m); return m }
+
+  it('dibuja todas las geometrías y agitar sin NaN', () => {
+    const { world, stage } = make()
+    for (const weather of PROFILE.weathers) run(world, 9, weather)
+    world.scare(1)
+    world.setPointer(0, 0)
+    run(world, 4)
+    let bad = 0
+    stage.scene.traverse((o) => {
+      const lists = [...Object.values(o.geometry?.attributes ?? {}).map((a) => a.array), o.instanceMatrix?.array ?? []]
+      for (const u of Object.values(o.material?.uniforms ?? {})) if (typeof u.value === 'number') lists.push([u.value])
+      for (const l of lists) for (const v of l) if (!Number.isFinite(v)) bad++
+    })
+    expect(bad).toBe(0)
+  }, 20000)
+
+  it('los seres dorados se dibujan, alumbran y abren puertas solo cuando están', () => {
+    const { world, stage, state } = make()
+    run(world, 1)
+    const mesh = named(stage.scene, 'dorados'), light = named(stage.scene, 'piso').material.uniforms.uGold.value
+    for (let i = 0; i < 4; i++) { expect(at(mesh, i).determinant()).toBe(0); expect(light[i].w).toBe(0) }
+    run(world, 25)
+    const g = state.golden[0]
+    expect(g.visible).toBe(true)
+    const p = new Vector3().setFromMatrixPosition(at(mesh, 0))
+    expect(Math.hypot(p.x - g.x, p.z - g.z)).toBeLessThan(0.01)
+    expect(at(mesh, 0).determinant()).toBeGreaterThan(0.5)
+    expect(light[0].w).toBeGreaterThan(0.4)
+    // El frente de la figura mira al paciente.
+    const front = new Vector3(1, 0, 0).transformDirection(at(mesh, 0))
+    expect(front.x * -g.x + front.z * -g.z).toBeGreaterThan(0)
+  })
+  it('cada forma se dibuja con su propio cuerpo, y solo con ese', () => {
+    const { world, stage, state } = make()
+    const meshOf = { altos: 'dorados', doctorcitos: 'doctorcitos', carruaje: 'carruajes', fenix: 'fenix', abeja: 'abejas-doradas' }
+    const sizes = new Set()
+    for (const [form, name] of Object.entries(meshOf)) {
+      Object.assign(state.visit, { active: false, wait: 0, form, count: 1, sun: false, said: 0 })
+      for (const g of state.golden) g.visible = false
+      run(world, 11)
+      expect(state.golden[0].visible).toBe(true)
+      for (const [other, mesh] of Object.entries(meshOf)) {
+        const on = Math.abs(at(named(stage.scene, mesh), 0).determinant()) > 0.05
+        expect(on, `${mesh} durante ${form}`).toBe(other === form)
+      }
+      const geo = named(stage.scene, name).geometry
+      geo.computeBoundingSphere()
+      sizes.add(geo.boundingSphere.radius.toFixed(2))
+      state.visit.active = false
+    }
+    expect(sizes.size).toBe(5)
+  }, 20000)
+  it('la purga se ve salir, la mancha del piso se achica y la persona se aclara', () => {
+    const { world, stage, state } = make()
+    run(world, 1)
+    const { uMurk } = named(stage.scene, 'piso').material.uniforms
+    const drawn = () => ['flemas', 'virotes', 'bichos'].reduce((n, name) => {
+      const mesh = named(stage.scene, name)
+      for (let i = 0; i < mesh.count; i++) if (at(mesh, i).determinant() > 1e-6) n++
+      return n
+    }, 0)
+    expect(uMurk.value).toBeCloseTo(1, 1)
+    expect(drawn()).toBe(0)
+    run(world, 28)
+    expect(state.shades.filter((s) => s.k > 0).length).toBeGreaterThan(3)
+    expect(drawn()).toBe(state.shades.filter((s) => s.k > 0.01).length)
+    run(world, 14)
+    expect(uMurk.value).toBeLessThan(0.4)
+    expect(named(stage.scene, 'paciente').material.uniforms.uMurk).toBe(uMurk)
+  })
+  it('el sol llega al filtro de pantalla, y se va del todo', () => {
+    const { world, stage, state } = make()
+    const { uSun } = stage.passes[0].uniforms
+    run(world, 1)
+    expect(uSun.value).toBe(0)
+    state.sunT = 0
+    run(world, 6)
+    expect(uSun.value).toBeGreaterThan(0.95)
+    run(world, 14)
+    expect(uSun.value).toBe(0)
+  })
+  it('la música crece cuando llega alguien y durante la purga', () => {
+    const { world, state } = make()
+    const eco = ecoFor()
+    world.update(swarm, 0.05, eco)
+    const calm = eco.trance
+    expect(calm).toBeLessThan(0.45)
+    let top = 0
+    for (let i = 0; i < 560; i++) { world.update(swarm, 0.05, eco); top = Math.max(top, eco.trance); expect(eco.trance).toBeLessThanOrEqual(1) }
+    expect(state.purging).toBe(true)
+    expect(top).toBeGreaterThan(calm + 0.4)
+  })
+  it('es una clínica de plantas: hay lianas en las columnas', () => {
+    expect(named(make().stage.scene, 'lianas').count).toBe(CONFIG.hall.doors)
+  })
+  it('la puerta que se dibuja abierta es la que cruza el ser dorado', () => {
+    const { world, stage, state } = make()
+    run(world, 16)
+    const open = named(stage.scene, 'puertas').geometry.attributes.aOpen.array
+    const i = open.indexOf(Math.max(...open))
+    const p = new Vector3().setFromMatrixPosition(at(named(stage.scene, 'puertas'), i)).setY(0).normalize()
+    const g = state.golden[0]
+    expect(g.visible).toBe(true)
+    expect(p.dot(new Vector3(g.x, 0, g.z).normalize())).toBeGreaterThan(0.97)
+  })
+  it('el pliegue de la sala llega al filtro de pantalla', () => {
+    const { world, stage, state } = make()
+    const { uFold } = stage.passes[0].uniforms
+    run(world, 1)
+    expect(uFold.value).toBe(0)
+    world.scare(1)
+    run(world, 4)
+    expect(uFold.value).toBeGreaterThan(0.6)
+    expect(uFold.value).toBe(state.fold)
+  })
+  it('todos los ojos se dibujan, y miran a la cámara cuando toca', () => {
+    const { world, stage, state } = make()
+    run(world, 1)
+    const eyes = named(stage.scene, 'ojos'), gaze = eyes.geometry.attributes.aGaze
+    const facing = () => {
+      let sum = 0
+      for (let i = 0; i < eyes.count; i++) {
+        const p = new Vector3().setFromMatrixPosition(at(eyes, i))
+        expect(at(eyes, i).determinant()).toBeGreaterThan(0.1)
+        sum += stage.camera.position.clone().sub(p).normalize().dot(new Vector3().fromBufferAttribute(gaze, i))
+      }
+      return sum / eyes.count
+    }
+    expect(facing()).toBeLessThan(0.7)
+    state.gazeWait = 0
+    run(world, 3)
+    expect(facing()).toBeGreaterThan(0.98)
+  })
+  it('la etiqueta nombra al que está bajo el puntero, nunca a un ausente', () => {
+    const { world, stage, state } = make()
+    run(world, 1)
+    stage.camera.updateMatrixWorld()
+    const e = state.eyes.map((x) => ({ x, d: new Vector3(x.x, x.y, x.z).project(stage.camera) })).find(({ d }) => d.z < 1 && Math.abs(d.x) < 1)
+    world.setPointer(...lensNDC(e.d.x, e.d.y, APP.render.fisheye))
+    world.update(swarm, 0.001, ecoFor())
+    expect(stage.labelEl.style.opacity).toBe('1')
+    expect(stage.labelEl.textContent).toMatch(/^individuo ([0-9]|1[0-3])$/)
+    world.setPointer(null, null)
+    world.update(swarm, 0.001, ecoFor())
+    expect(stage.labelEl.style.opacity).toBe('0')
+  })
+  it('en vertical se aleja sin salirse de la sala, y al volver recupera su distancia', () => {
+    const { world, box, stage } = make()
+    const far = () => stage.camera.position.distanceTo(stage.controls.target)
+    const base = far()
+    Object.assign(box, { clientWidth: 375, clientHeight: 812 })
+    stage.onResize(stage.metrics)
+    expect(far()).toBeGreaterThan(base * 1.1)
+    Object.assign(box, { clientWidth: 1440, clientHeight: 900 })
+    stage.onResize(stage.metrics)
+    expect(far()).toBeCloseTo(base, 3)
+    world.dispose()
+    expect(stage.disposed).toBe(1)
+  })
+})

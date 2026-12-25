@@ -244,6 +244,7 @@ async function start() {
     if (ax.insects !== false && env.cricket && eco.temperature > 4 && Math.random() < eco.activity) audio.cricket()
     if (ax.owl !== false && env.owl) audio.owl()
     const predations = scene.update(swarm, dt, eco)
+    audio.trance(ax.trance ? eco.trance : null) // la escena dice con cuánta fuerza
     // El bucket se recarga en el tiempo, no por evento: sostiene ~6/s incluso
     // en frames sin pulsos.
     pulseTokens = Math.min(PULSE_TOKENS_MAX, pulseTokens + PULSE_TOKENS_MAX * dt)

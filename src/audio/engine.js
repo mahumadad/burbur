@@ -1,6 +1,7 @@
 import { extraVoice } from './voices.js'
 import * as Tone from 'tone'
 import { flashToFreq } from './scale.js'
+import { createIcaro } from './icaro.js'
 import { createFaunaSamples } from './samples.js'
 
 /**
@@ -452,6 +453,97 @@ export async function createAudio(cfg) {
     }
   }
 
+  // ─── El ícaro: la música de la clínica (compone icaro.js, aquí solo se toca) ─
+  // Se construye la primera vez que hace falta: los demás mundos no lo pagan. Todo pasa
+  // por la reverb del fondo, que ya existe: es lo que pone la voz en una sala grande.
+  function buildTrance() {
+    const mix = new Tone.Gain(0.9)
+    // Las voces dan vueltas lentas alrededor de quien escucha y dejan un eco lejano.
+    const spin = new Tone.AutoPanner({ frequency: 0.07, depth: 0.7 }).start()
+    spin.connect(mix)
+    const far = new Tone.FeedbackDelay({ delayTime: 0.61, feedback: 0.38, wet: 0.28 }).connect(spin)
+    const throat = (envelope, type, db) => {
+      const v = new Tone.Synth({ oscillator: { type }, portamento: 0.07, envelope })
+      v.volume.value = db
+      return v
+    }
+    // Garganta: un tono áspero que solo se oye por dos resonancias, las de cada vocal.
+    const voz = throat({ attack: 0.07, decay: 0.12, sustain: 0.75, release: 0.22 }, 'sawtooth', -7)
+    const formants = [0, 1].map((i) => {
+      const f = new Tone.Filter(i ? 1100 : 600, 'bandpass').connect(far)
+      f.Q.value = i ? 9 : 6
+      voz.connect(f)
+      return f
+    })
+    const silbido = throat({ attack: 0.09, decay: 0.1, sustain: 0.8, release: 0.25 }, 'sine', -23).connect(far)
+    // Tiembla como tiembla el aire, no como un sintetizador: poco, y a distinto paso.
+    for (const [v, hz, depth] of [[voz, 5.1, 22], [silbido, 5.9, 28]]) {
+      new Tone.LFO({ frequency: hz, min: -depth, max: depth }).start().connect(v.detune)
+    }
+    const dark = new Tone.Filter(260, 'lowpass').connect(mix)
+    const hondo = throat({ attack: 1.6, decay: 0.5, sustain: 0.8, release: 2 }, 'triangle', -14).connect(dark)
+    const leaves = new Tone.Filter(4300, 'bandpass').connect(spin)
+    leaves.Q.value = 0.6
+    const shacapa = new Tone.NoiseSynth({ noise: { type: 'pink' }, envelope: { attack: 0.03, decay: 0.11, sustain: 0.05, release: 0.08 } }).connect(leaves)
+    shacapa.volume.value = -13
+    const mouth = new Tone.Filter(700, 'bandpass').connect(mix)
+    mouth.Q.value = 1.1
+    const aliento = new Tone.NoiseSynth({ noise: { type: 'pink' }, envelope: { attack: 0.5, decay: 0.3, sustain: 0.6, release: 0.6 } }).connect(mouth)
+    aliento.volume.value = -19
+    const sung = { voz, silbido, hondo }
+    return {
+      out: outlet(mix, droneReverb), score: createIcaro(droneRoot), queue: [], next: 0,
+      play(n, t) {
+        if (n.voice === 'shacapa') { shacapa.triggerAttackRelease(n.len, t, n.vel); return }
+        if (n.voice === 'aliento') {
+          // Inspirar sube; soplar baja.
+          mouth.frequency.setValueAtTime(n.blow ? 1500 : 420, t)
+          mouth.frequency.linearRampToValueAtTime(n.blow ? 500 : 1000, t + n.len)
+          aliento.triggerAttackRelease(n.len, t, n.vel)
+          return
+        }
+        if (n.voice === 'voz') formants.forEach((f, i) => f.frequency.linearRampToValueAtTime(n.vowel[i], t + 0.06))
+        const v = sung[n.voice]
+        v.triggerAttackRelease(n.hz, n.len, t, n.vel)
+        if (n.fall !== 1) {
+          v.frequency.setValueAtTime(n.hz, t + n.len * 0.45)
+          v.frequency.linearRampToValueAtTime(n.hz * n.fall, t + n.len)
+        }
+      },
+    }
+  }
+  let trance = null, tranceOn = false
+  const AHEAD = 0.2
+  /** Se llama en cada cuadro con la intensidad 0..1, o `null` donde no hay música. */
+  function setTrance(k) {
+    const on = k !== null && k !== undefined
+    if (on !== tranceOn) {
+      tranceOn = on
+      // El fondo grave le deja lugar al canto, y vuelve al salir.
+      droneGain.gain.rampTo(Tone.dbToGain(cfg.audio.volumes.drone) * (on ? 0.6 : 1), on ? 2 : 4)
+      if (trance) { trance.queue = []; trance.next = 0 }
+    }
+    if (!on) return
+    trance ??= buildTrance()
+    const now = Tone.now()
+    trance.out.wake(4)
+    // Lo que quedó atrás por una pausa larga se calla: no se suelta de golpe.
+    if (trance.next < now) {
+      trance.queue = []
+      trance.next = now + 0.05
+    }
+    if (trance.next < now + AHEAD) {
+      const { notes, span } = trance.score.next(k), from = trance.next
+      trance.queue.push(...notes.map((n) => ({ ...n, at: from + n.at })))
+      trance.next = from + span
+    }
+    while (trance.queue.length && trance.queue[0].at < now + AHEAD) {
+      const n = trance.queue.shift()
+      if (n.at < now) continue
+      try { trance.play(n, n.at) } catch (_) {}
+    }
+  }
+
   // Faders de las 3 capas (los sliders del HUD). El balance interno de cada
   // capa lo fijan droneGain/bedGain/flashGain; estos buses son el volumen grupal.
   function setDroneVol(db) { busDrone.gain.rampTo(Tone.dbToGain(db), 0.15) }      // FONDO
@@ -467,7 +559,7 @@ export async function createAudio(cfg) {
   return {
     triggerFlash, setWind, cricket, owl, accent, fauna, insect, thunder,
     setRain, drip, setDroneVol, setWeatherVol, setActivityVol, setMood, rattle,
-    spike, setThrob, setWeatherBed,
+    spike, setThrob, setWeatherBed, trance: setTrance,
     surge, bubble, stoneKnock,
   }
 }
