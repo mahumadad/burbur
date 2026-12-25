@@ -10,6 +10,7 @@ import { createEcosystem } from '../src/sim/ecosystem.js'
 import { createEventEngine } from '../src/sim/events.js'
 import { narrate } from '../src/sim/narrator.js'
 import { createSalarScene } from '../src/worlds/salar.js'
+import { facets } from './helpers/facets.js'
 
 // Anota dónde dice la simulación que está cada individuo (sin cambiar nada).
 const seen = vi.hoisted(() => [])
@@ -266,6 +267,20 @@ describe('escena de SALAR', () => {
     expect(ground.uFlood.value).toBe(1)
     expect(birds.instanceMatrix.array.slice(0, 160)).not.toEqual(still)
     expect(named(stage.scene, 'costra').geometry.attributes.aCrack.array.every((v) => v < 0.05)).toBe(true)
+  })
+
+  it('los animales están hechos de figuras simples de caras planas', () => {
+    const world = createSalarScene(wide, APP, names)
+    const { scene } = stages.at(-1)
+    world.update(swarm, 0.05, ecoFor('despejado'))
+    for (const shape of ['palos', 'conos', 'gemas', 'cubos', 'cristales']) {
+      const mesh = named(scene, `animales-${shape}`)
+      expect(mesh.count, shape).toBeGreaterThan(0)
+      const { faces, flat } = facets(mesh.geometry)
+      expect(faces, shape).toBeLessThanOrEqual(20)
+      expect(flat, shape).toBe(faces)
+    }
+    expect(scene.getObjectByName('animales-bolas')).toBeUndefined()
   })
 
   it('refleja en el agua a los animales y los volcanes', () => {

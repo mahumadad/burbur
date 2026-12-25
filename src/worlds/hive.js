@@ -320,6 +320,30 @@ function beeGeometry(look) {
     }
   }
 
+  /** Abdomen de anillos sueltos: prismas de seis lados, uno oscuro y uno claro, con aire entre ellos. */
+  function rings([cx, cy, cz], [rx, ry, rz], paint, taper = 0, count = 6) {
+    const light = (c) => c[0] + c[1] + c[2]
+    const tones = [...paint].sort((a, b) => light(a) - light(b))
+    const dark = tones[0], bright = tones.at(-1) === FUR ? tones.findLast((c) => c !== FUR) : tones.at(-1)
+    const wide = (u) => Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)) * (1 - taper * (1 - u))
+    for (let i = 0; i < count; i++) {
+      const u0 = i / count, u1 = (i + 0.84) / count
+      const at = (u, j) => {
+        const th = (j / 6) * TAU, k = Math.max(0.12, wide(u))
+        return [cx - rx + 2 * rx * u, cy + ry * k * Math.cos(th), cz + rz * k * Math.sin(th)]
+      }
+      const c = i % 2 ? bright : dark
+      const a = [cx - rx + 2 * rx * u0, cy, cz], b = [cx - rx + 2 * rx * u1, cy, cz]
+      for (let j = 0; j < 6; j++) {
+        const p00 = at(u0, j), p01 = at(u0, j + 1), p10 = at(u1, j), p11 = at(u1, j + 1)
+        const out = [0, Math.cos(((j + 0.5) / 6) * TAU), Math.sin(((j + 0.5) / 6) * TAU)]
+        for (const [face, n] of [[[p00, p10, p11], out], [[p00, p11, p01], out], [[a, p00, p01], [-1, 0, 0]], [[b, p10, p11], [1, 0, 0]]]) {
+          for (const v of face) vertex(v, n, c, still)
+        }
+      }
+    }
+  }
+
   /** Cinta plana por una cadena de puntos `[x, y, z, peso]` (patas y antenas). */
   function limb(points, width, color, phase = 0) {
     for (let k = 1; k < points.length; k++) {
@@ -334,11 +358,11 @@ function beeGeometry(look) {
   }
 
   const { abdomen, thorax, head, eye } = look
-  body(abdomen.at, abdomen.r, 10, look.bands.length, (i) => look.bands[i], look.taper ?? 0)
-  body(thorax.at, thorax.r, 10, 7, (i, j) => look.fur.map((v) => v * (0.72 + jitter(i * 11 + j, 3) * 0.6)))
-  body(head.at, head.r, 8, 6, () => look.face)
+  rings(abdomen.at, abdomen.r, look.bands, look.taper ?? 0)
+  body(thorax.at, thorax.r, 6, 4, (i, j) => look.fur.map((v) => v * (0.72 + jitter(i * 11 + j, 3) * 0.6)))
+  body(head.at, head.r, 6, 2, () => look.face)
   for (const s of [-1, 1]) {
-    body([eye.at[0], eye.at[1] * s, eye.at[2]], eye.r, 7, 5, () => EYE)
+    body([eye.at[0], eye.at[1] * s, eye.at[2]], eye.r, 4, 2, () => EYE)
     // Antena acodada.
     limb([[head.at[0] + 0.18, 0.12 * s, 0.62], [head.at[0] + 0.52, 0.38 * s, 0.76], [head.at[0] + 0.86, 0.34 * s, 0.52]], 0.07, DARK)
     for (let k = 0; k < 3; k++) {
@@ -352,6 +376,17 @@ function beeGeometry(look) {
     }
   }
   if (look.waist) limb([[abdomen.at[0] + abdomen.r[0] - 0.05, 0, 0.55], [thorax.at[0] - thorax.r[0] + 0.05, 0, 0.55]], 0.14, DARK)
+
+  // Talla de gema: una normal por cara, del lado que ya apuntaba la superficie.
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  for (let i = 0; i < pos.length; i += 9) {
+    a.fromArray(pos, i); b.fromArray(pos, i + 3).sub(a); c.fromArray(pos, i + 6).sub(a)
+    b.cross(c)
+    if (b.lengthSq() < 1e-14) continue
+    b.normalize()
+    if (b.dot(c.set(nrm[i] + nrm[i + 3] + nrm[i + 6], nrm[i + 1] + nrm[i + 4] + nrm[i + 7], nrm[i + 2] + nrm[i + 5] + nrm[i + 8])) < 0) b.negate()
+    for (let k = 0; k < 3; k++) b.toArray(nrm, i + k * 3)
+  }
 
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -371,12 +406,13 @@ function wingGeometry({ length, width, tint = WING }) {
     const root = [0.36, 0.17 * s, 0.93]
     const at = (u, v) => [root[0] + ax * u - ay * v, root[1] + ay * u + ax * v, root[2] - u * 0.06]
     const mid = at(length * 0.54, 0)
-    for (let k = 0; k < 12; k++) {
+    // Un rombo de cuatro caras: la nervadura es la arista.
+    for (let k = 0; k < 4; k++) {
       const rim = (a) => {
         const u = length * (0.5 - 0.5 * Math.cos(a))
         return at(u, width * Math.sin(a) * (0.45 + 0.55 * (u / length)))
       }
-      const a = (k / 12) * TAU, b = ((k + 1) / 12) * TAU
+      const a = (k / 4) * TAU, b = ((k + 1) / 4) * TAU
       const ua = 0.5 - 0.5 * Math.cos(a), ub = 0.5 - 0.5 * Math.cos(b)
       vertex(mid, tint, 0.54); vertex(rim(a), tint, ua); vertex(rim(b), tint, ub)
     }
@@ -407,7 +443,7 @@ const QUEEN = {
   // Abdomen muy largo y rojizo; las alas no le alcanzan a cubrirlo.
   abdomen: { at: [-1.4, 0, 0.47], r: [1.52, 0.58, 0.5] },
   bands: (() => {
-    const red = [1.0, 0.50, 0.08], seam = [0.34, 0.15, 0.03]
+    const red = [1.0, 0.50, 0.08], seam = [0.62, 0.17, 0.05]
     return [seam, red, red, seam, red, red, red, seam, red, red, red, seam, red, FUR]
   })(),
   fur: [0.80, 0.55, 0.18], taper: 0.55, leg: [0.62, 0.32, 0.07],

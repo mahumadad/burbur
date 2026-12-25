@@ -12,6 +12,7 @@ import { createEcosystem } from '../src/sim/ecosystem.js'
 import { createEventEngine } from '../src/sim/events.js'
 import { narrate } from '../src/sim/narrator.js'
 import { createHiveScene } from '../src/worlds/hive.js'
+import { facets } from './helpers/facets.js'
 
 // El escenario real necesita WebGL; este doble conserva escena y cámara de
 // three, así el render corre entero (salvo compilar shaders y pintar).
@@ -271,6 +272,21 @@ describe('escena de COLMENA', () => {
     expect(broken(stage.scene)).toBe(0)
     expect(stage.controls.autoRotate).toBe(false)
     expect(stage.rendered).toBeGreaterThan(1000)
+  })
+
+  it('las abejas son joyas talladas: pocas caras, todas planas, y cada casta con su cuerpo', () => {
+    const { stage } = make()
+    const long = {}
+    for (const name of ['obreras', 'reina', 'pecoreadoras', 'nodrizas', 'zanganos']) {
+      const { geometry } = named(stage.scene, `abejas-${name}`)
+      const { faces, flat } = facets(geometry)
+      expect(flat, name).toBe(faces)
+      expect(faces, name).toBeLessThan(420)
+      geometry.computeBoundingBox()
+      long[name] = geometry.boundingBox.max.x - geometry.boundingBox.min.x
+    }
+    expect(long.reina).toBeGreaterThan(long.obreras * 1.25)
+    expect(named(stage.scene, 'abejas-obreras-alas').geometry.attributes.position.count / 3).toBeLessThanOrEqual(24)
   })
 
   it('cada celda muestra el estado que tiene en la simulación', () => {

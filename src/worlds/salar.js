@@ -7,6 +7,7 @@ import { createLineBuffer } from '../render/engine/points.js'
 import { createRain, createSnow } from '../render/engine/weather.js'
 import { createSalar, stepSalar, scareSalar, strikeBolt, slotPosition, ageOf } from '../sim/salarField.js'
 import { CONFIG as P, slotClass } from './salar/definition.js'
+import { faceted } from '../render/engine/facets.js'
 
 // MUNDO SALAR — un salar del altiplano a 4.000 m, visto en 3/4. Los
 // protagonistas son los flamencos: filtran, marchan, despegan y vuelven. La
@@ -602,7 +603,9 @@ export function createSalarScene(container, cfg, agentNames = []) {
     place(vent, x, 0.82, z, 1, 1, 1).rotation.x = -Math.PI / 2
   }
 
-  // ─── ANIMALES: un titiritero de cilindros, elipsoides y conos ─────────────
+  // ─── ANIMALES: cada uno es un puñado de figuras de caras planas. Lo que lo hace
+  // reconocible no es el detalle sino la silueta: el cuello del flamenco, las orejas
+  // de la vicuña, la cola del zorro.
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler()
   const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3()
 
@@ -635,9 +638,12 @@ export function createSalarScene(container, cfg, agentNames = []) {
       },
     }
   }
-  const rods = puppets('animales-palos', new THREE.CylinderGeometry(0.85, 1, 1, 7, 1).translate(0, 0.5, 0), 760)
-  const balls = puppets('animales-bolas', new THREE.SphereGeometry(1, 12, 9), 380)
-  const cones = puppets('animales-conos', new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0), 260)
+  const rods = puppets('animales-palos', faceted(new THREE.CylinderGeometry(0.85, 1, 1, 4, 1).translate(0, 0.5, 0)), 760)
+  const cones = puppets('animales-conos', faceted(new THREE.ConeGeometry(1, 1, 4).translate(0, 0.5, 0)), 260)
+  const gems = puppets('animales-gemas', faceted(new THREE.OctahedronGeometry(1)), 380)
+  const cubes = puppets('animales-cubos', faceted(new THREE.BoxGeometry(2, 2, 2)), 80)
+  const crystals = puppets('animales-cristales', faceted(new THREE.IcosahedronGeometry(1)), 40)
+  const batches = [rods, cones, gems, cubes, crystals]
 
   // Alas: triángulos sueltos, reescritos en cada cuadro.
   const WING_MAX = 420
@@ -675,10 +681,11 @@ export function createSalarScene(container, cfg, agentNames = []) {
   }
   const rod = (color, r, f1, u1, s1, f2, u2, s2) => bar(rods, color, r, f1, u1, s1, f2, u2, s2)
   const cone = (color, r, f1, u1, s1, f2, u2, s2) => bar(cones, color, r, f1, u1, s1, f2, u2, s2)
-  function ball(color, f, u, s, across, high, long, pitch = 0) {
+  const solid = (batch) => (color, f, u, s, across, high, long, pitch = 0) => {
     _q.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ'))
-    balls.put(wx(f, s), wy(u), wz(f, s), _q, across * size, high * size, long * size, color, glow)
+    batch.put(wx(f, s), wy(u), wz(f, s), _q, across * size, high * size, long * size, color, glow)
   }
+  const gem = solid(gems), cube = solid(cubes), crystal = solid(crystals)
   function corner(v, x, y, z, color) {
     const j = wings * 9 + v * 3
     wingPos[j] = x; wingPos[j + 1] = y; wingPos[j + 2] = z
@@ -723,20 +730,24 @@ export function createSalarScene(container, cfg, agentNames = []) {
       const kf = lerp(-0.55 + swing * 0.4, -2.0, fly), ku = lerp(1.6 + lift * 0.5, 3.0, fly)
       const ff = lerp(0.05 + swing, -3.6, fly), fu = lerp(0.06 + lift, 2.95, fly)
       rod(LEG, 0.095, -0.15, 2.95, s, kf, ku, s)
-      ball(LEG, kf, ku, s, 0.13, 0.13, 0.13)
+      gem(ROSE, kf, ku, s, 0.24, 0.24, 0.24)
       rod(LEG, 0.08, kf, ku, s, ff, fu, s)
       rod(LEG, 0.07, ff, fu, s, ff + lerp(0.5, -0.4, fly), fu, s)
     }
 
-    ball(PINK, -0.15, 3.3, 0, 0.66, 0.66, 1.25, -0.08)
-    ball(PINK_LIGHT, 0.55, 3.35, 0, 0.45, 0.48, 0.6)
-    cone(BLACK, 0.34, -1.1, 3.35, 0, -2.2, 3.05, 0)
+    // El cuerpo es un rombo grande y otro claro en el pecho.
+    gem(PINK, -0.25, 3.35, 0, 0.95, 1.0, 1.75, -0.08)
+    gem(PINK_LIGHT, 0.75, 3.4, 0, 0.55, 0.62, 0.75)
+    cone(BLACK, 0.42, -1.35, 3.4, 0, -2.6, 3.05, 0)
     const folded = 1 - fly
     if (folded > 0.2) {
       for (let l = 0; l < 2; l++) {
         const s = l ? 1 : -1
-        ball(ROSE, -0.25, 3.5, 0.55 * s, 0.17 * folded, 0.42 * folded, 1.0 * folded, -0.1)
-        cone(BLACK, 0.2 * folded, -0.85, 3.45, 0.5 * s, -2.35, 3.2, 0.16 * s)
+        // Ala plegada: dos triángulos sobre el costado.
+        const w = 1.02 * s
+        tri(ROSE, 0.7, 3.75, 0.55 * s, -0.5, 4.05 - 0.5 * fly, 0.7 * s, -0.4, 3.0, w)
+        tri(PINK_LIGHT, -0.5, 4.05 - 0.5 * fly, 0.7 * s, -1.5, 3.6, 0.6 * s, -0.4, 3.0, w)
+        tri(BLACK, -1.2, 3.75, 0.6 * s, -2.3, 3.35, 0.3 * s, -1.0, 3.2, 0.8 * s)
       }
     }
 
@@ -747,16 +758,19 @@ export function createSalarScene(container, cfg, agentNames = []) {
       const f = bez(neckPose[0], neckPose[2], neckPose[4], neckPose[6], t)
       const u = bez(neckPose[1], neckPose[3], neckPose[5], neckPose[7], t)
       const s = b.head * t * t * 0.9
-      rod(k % 2 ? PINK : PINK_LIGHT, 0.23 - 0.07 * t, pf, pu, ps, f, u, s)
+      // Un collar de rombos: el hilo apenas los une y la curva la dibujan ellos.
+      rod(ROSE, 0.06, pf, pu, ps, f, u, s)
+      const bead = 0.42 - 0.17 * t
+      if (k < 7) gem(k % 2 ? PINK : PINK_LIGHT, f, u, s, bead, bead, bead)
       pf = f; pu = u; ps = s
     }
-    ball(PINK_LIGHT, pf, pu, ps, 0.27, 0.27, 0.36)
+    gem(PINK_LIGHT, pf, pu, ps, 0.40, 0.40, 0.52)
     // Pico quebrado: pálido en la base y negro en la punta; al filtrar va invertido.
     const down = b.neck * folded
     const turn = Math.sin(b.head) * 0.5 * (1 - down)
     const mf = pf + lerp(0.5, -0.42, down), mu = pu + lerp(-0.14, -0.16, down), ms = ps + turn
-    rod(BILL, 0.14, pf + lerp(0.2, -0.05, down), pu - 0.04, ps, mf, mu, ms)
-    cone(BLACK, 0.13, mf, mu, ms, mf + lerp(0.26, -0.34, down), mu + lerp(-0.42, 0.04, down), ms + turn * 0.5)
+    rod(BILL, 0.2, pf + lerp(0.2, -0.05, down), pu - 0.04, ps, mf, mu, ms)
+    cone(BLACK, 0.2, mf, mu, ms, mf + lerp(0.26, -0.34, down), mu + lerp(-0.42, 0.04, down), ms + turn * 0.5)
 
     if (fly > 0.05) {
       const flap = Math.sin(b.flap) * fly
@@ -776,59 +790,56 @@ export function createSalarScene(container, cfg, agentNames = []) {
   function drawVicuna(v, walking, flash) {
     pose(v.x, 0, v.z, v.heading, 0.95, flash)
     for (let l = 0; l < 4; l++) {
-      const front = l < 2, s = l % 2 ? 0.36 : -0.36
+      const front = l < 2, s = l % 2 ? 0.38 : -0.38
       const swing = Math.sin(v.stride + (front ? 0 : Math.PI) + (l % 2) * Math.PI) * 0.55 * walking
-      const hip = front ? 0.75 : -0.8
-      rod(TAWNY, 0.17, hip, 2.1, s, hip + swing * 0.4, 1.1, s)
-      rod(CREAM, 0.1, hip + swing * 0.4, 1.1, s, hip + swing, 0.08, s)
-      ball(HOOF, hip + swing, 0.08, s, 0.13, 0.1, 0.17)
+      const hip = front ? 0.85 : -0.95
+      // Muslo en punta y caña recta.
+      cone(TAWNY, 0.3, hip, 2.2, s, hip + swing * 0.4, 0.95, s)
+      rod(CREAM, 0.12, hip + swing * 0.4, 1.15, s, hip + swing, 0.08, s)
+      gem(HOOF, hip + swing, 0.12, s, 0.17, 0.14, 0.2)
     }
-    ball(TAWNY, -0.05, 2.35, 0, 0.58, 0.68, 1.3)
-    ball(CREAM, -0.05, 2.02, 0, 0.5, 0.42, 1.05)
-    ball(CREAM, 1.0, 2.1, 0, 0.36, 0.55, 0.34)
-    ball(CREAM, -1.35, 2.45, 0, 0.2, 0.3, 0.24)
+    // Un bloque canela sobre otro crema.
+    cube(TAWNY, -0.05, 2.5, 0, 0.55, 0.42, 1.25)
+    cube(CREAM, -0.05, 1.95, 0, 0.46, 0.16, 1.05)
+    cone(CREAM, 0.36, 1.05, 2.5, 0, 1.25, 1.25, 0) // el mechón del pecho
+    cone(CREAM, 0.24, -1.25, 2.75, 0, -1.75, 2.1, 0)
     // Cuello largo: abajo para pastar, erguido para vigilar.
-    const hf = lerp(1.6, 2.15, v.graze), hu = lerp(4.5, 0.75, v.graze)
-    rod(TAWNY, 0.27, 0.9, 2.55, 0, hf, hu, 0)
-    ball(TAWNY, hf + 0.18, hu + 0.04, 0, 0.25, 0.26, 0.45, v.graze * 0.7)
-    ball(CREAM, hf + 0.55, hu - 0.06, 0, 0.15, 0.15, 0.2)
+    const hf = lerp(1.6, 2.15, v.graze), hu = lerp(4.7, 0.75, v.graze)
+    cone(TAWNY, 0.5, 0.85, 2.45, 0, hf + 0.05, hu + 0.35, 0)
+    cone(TAWNY, 0.36, hf - 0.2, hu + 0.12, 0, hf + 0.95, hu - lerp(0.12, 0.3, v.graze), 0)
     for (let l = 0; l < 2; l++) {
-      const s = l ? 0.16 : -0.16
-      cone(TAWNY, 0.1, hf, hu + 0.15, s, hf - 0.15, hu + 0.75, s * 1.6)
+      const s = l ? 0.18 : -0.18
+      cone(TAWNY, 0.13, hf - 0.05, hu + 0.15, s, hf - 0.2, hu + 1.05, s * 2)
     }
   }
 
   function drawFox(fox, walking, flash) {
-    const fade = fox.crouch
     const leap = fox.mode === 'pounce' ? Math.sin(Math.min(1, 1 - fox.timer / P.fauna.fox.pounceMax) * Math.PI) * 1.6 : 0
     pose(fox.x, leap, fox.z, fox.heading, 1.25, flash)
-    const low = fade * 0.55
+    const low = fox.crouch * 0.55
     for (let l = 0; l < 4; l++) {
       const front = l < 2, s = l % 2 ? 0.27 : -0.27
       const swing = Math.sin(fox.stride * 1.3 + (front ? 0 : Math.PI) + (l % 2) * Math.PI) * 0.5 * walking
       const hip = front ? 0.65 : -0.65
-      rod(RUST, 0.13, hip, 1.05 - low, s, hip + swing, 0.08, s)
-      ball(DARK, hip + swing, 0.1, s, 0.12, 0.1, 0.17)
+      cone(RUST, 0.24, hip, 1.2 - low, s, hip + swing * 0.5, 0.45 - low * 0.4, s)
+      rod(GRIZZLE, 0.1, hip + swing * 0.5, 0.62 - low * 0.5, s, hip + swing, 0.03, s)
     }
-    ball(RUST, 0, 1.25 - low, 0, 0.42, 0.46, 1.05)
-    ball(GRIZZLE, -0.1, 1.52 - low, 0, 0.36, 0.26, 0.9)
-    ball(CREAM, 0.68, 1.1 - low, 0, 0.27, 0.3, 0.36)
+    // Todo él son puntas: el cuerpo, una cuña hacia adelante.
+    cone(RUST, 0.62, -1.05, 1.25 - low, 0, 1.35, 1.45 - low, 0)
+    cone(CREAM, 0.4, 0.35, 1.05 - low, 0, 1.15, 1.75 - low * 1.4, 0)
     const hu = 1.95 - low * 1.7
-    rod(RUST, 0.25, 0.7, 1.35 - low, 0, 1.25, hu, 0)
-    ball(RUST, 1.35, hu, 0, 0.34, 0.31, 0.38)
-    cone(CREAM, 0.2, 1.55, hu - 0.06, 0, 2.15, hu - 0.14, 0)
-    ball(DARK, 2.15, hu - 0.14, 0, 0.09, 0.09, 0.09)
+    cone(RUST, 0.52, 0.95, hu + 0.05, 0, 2.3, hu - 0.18, 0)
+    gem(DARK, 2.28, hu - 0.17, 0, 0.12, 0.12, 0.12)
     for (let l = 0; l < 2; l++) {
-      const s = l ? 0.2 : -0.2
-      cone(RUST, 0.14, 1.25, hu + 0.2, s, 1.18, hu + 0.82, s * 1.5)
+      const s = l ? 0.26 : -0.26
+      cone(RUST, 0.22, 1.12, hu + 0.2, s, 1.0, hu + 1.15, s * 1.5)
     }
-    // Cola tupida de punta negra.
+    // La cola, un rombo largo de punta negra, casi tan grande como el cuerpo.
     const wag = Math.sin(sky.uTime.value * 3) * 0.25
-    rod(RUST, 0.16, -0.9, 1.3 - low, 0, -1.5, 1.1 - low * 0.8, wag * 0.5)
-    ball(GRIZZLE, -1.7, 1.05 - low * 0.8, wag * 0.7, 0.34, 0.34, 0.7)
-    cone(DARK, 0.24, -2.2, 1.0 - low * 0.8, wag, -2.95, 1.1 - low * 0.8, wag * 1.3)
+    gem(RUST, -1.75, 1.15 - low * 0.8, wag * 0.5, 0.42, 0.42, 1.05)
+    cone(DARK, 0.3, -2.3, 1.12 - low * 0.8, wag * 0.8, -3.2, 1.25 - low * 0.8, wag * 1.4)
     if (fox.carry) { // la presa en el hocico
-      ball(FLUFF, 2.15, hu - 0.45, 0, 0.55, 0.28, 0.3)
+      crystal(FLUFF, 2.15, hu - 0.45, 0, 0.55, 0.28, 0.3)
       rod(FLUFF, 0.08, 2.15, hu - 0.45, -0.45, 2.1, hu - 1.25, -0.7)
     }
   }
@@ -838,15 +849,16 @@ export function createSalarScene(container, cfg, agentNames = []) {
     // Sobre la roca; al saltar describe un arco.
     const hop = v.mode === 'hop' ? Math.sin(v.hop * Math.PI) * 1.8 : 0
     pose(v.x, 1.55 + hop, v.z, v.heading, 1.35, 0)
-    ball(FLUFF, -0.1, 0.45, 0, 0.45, 0.48, 0.62)
-    ball(FLUFF, 0.45, 0.85, 0, 0.3, 0.29, 0.34)
-    ball(DARK, 0.72, 0.9, 0.12, 0.06, 0.06, 0.06)
+    crystal(FLUFF, -0.1, 0.5, 0, 0.56, 0.56, 0.68)
+    gem(FLUFF, 0.5, 0.95, 0, 0.42, 0.42, 0.5)
     for (let l = 0; l < 2; l++) {
-      const s = l ? 0.14 : -0.14
-      rod(FLUFF, 0.09, 0.4, 1.05, s, 0.28, 1.8, s * 1.6)
+      const s = l ? 0.18 : -0.18
+      gem(CREAM, 0.3, 1.65, s * 1.5, 0.13, 0.62, 0.17)
     }
+    // Cola enroscada, en tres tramos.
     rod(GRIZZLE, 0.13, -0.6, 0.35, 0, -1.25, 0.5, 0)
-    rod(DARK, 0.11, -1.25, 0.5, 0, -1.35, 1.25, 0)
+    rod(DARK, 0.12, -1.25, 0.5, 0, -1.4, 1.2, 0)
+    rod(DARK, 0.1, -1.4, 1.2, 0, -0.95, 1.45, 0)
   }
 
   function drawSuri(s) {
@@ -856,22 +868,23 @@ export function createSalarScene(container, cfg, agentNames = []) {
     for (let l = 0; l < 2; l++) {
       const side2 = l ? 0.28 : -0.28
       const swing = Math.sin(s.stride + l * Math.PI) * running
-      rod(FEATHER, 0.16, -0.1, 2.2, side2, -0.4 + swing * 0.6, 1.1, side2)
-      rod(BILL, 0.09, -0.4 + swing * 0.6, 1.1, side2, swing * 1.3, 0.08, side2)
+      cone(FEATHER, 0.3, -0.1, 2.3, side2, -0.4 + swing * 0.6, 1.1, side2)
+      rod(BILL, 0.09, -0.4 + swing * 0.6, 1.1, side2, swing * 1.3, 0.05, side2)
     }
-    ball(FEATHER, -0.15, 2.45, 0, 0.75, 0.72, 1.15, 0.05)
-    cone(CREAM, 0.55, -0.9, 2.55, 0, -2.05, 2.1, 0)
+    // Un cristal de plumas, con la falda clara atrás.
+    crystal(FEATHER, -0.15, 2.5, 0, 0.92, 0.9, 1.3, 0.05)
+    cone(CREAM, 0.7, -0.9, 2.65, 0, -2.3, 1.9, 0)
     const hf = lerp(1.3, 2.2, running), hu = lerp(4.6, 3.7, running)
-    rod(FEATHER, 0.17, 0.7, 2.7, 0, hf, hu, 0)
-    ball(FEATHER, hf + 0.1, hu + 0.05, 0, 0.22, 0.2, 0.32)
-    cone(BILL, 0.1, hf + 0.3, hu, 0, hf + 0.75, hu - 0.1, 0)
+    cone(FEATHER, 0.34, 0.6, 2.7, 0, hf, hu + 0.2, 0)
+    gem(FEATHER, hf + 0.1, hu + 0.1, 0, 0.32, 0.3, 0.44)
+    cone(BILL, 0.16, hf + 0.35, hu + 0.05, 0, hf + 0.95, hu - 0.08, 0)
   }
 
   function drawGull(g, flash) {
     pose(g.x, g.y, g.z, g.heading, 1.15, flash)
-    ball(GULL, 0, 0, 0, 0.27, 0.27, 0.72)
-    ball(DARK, 0.68, 0.14, 0, 0.19, 0.19, 0.23)
-    cone(LEG, 0.07, 0.86, 0.12, 0, 1.25, 0.04, 0)
+    gem(GULL, 0, 0, 0, 0.36, 0.36, 0.95)
+    gem(DARK, 0.75, 0.14, 0, 0.27, 0.27, 0.32)
+    cone(LEG, 0.1, 0.9, 0.12, 0, 1.25, 0.04, 0)
     cone(GULL, 0.2, -0.55, 0, 0, -1.25, 0.05, 0)
     const flap = Math.sin(g.flap) * 0.7
     for (let l = 0; l < 2; l++) {
@@ -925,7 +938,8 @@ export function createSalarScene(container, cfg, agentNames = []) {
 
   function drawAnimals(dt, clock) {
     cages.begin()
-    rods.begin(); balls.begin(); cones.begin(); ripples.begin()
+    for (const b of batches) b.begin()
+    ripples.begin()
     wings = 0
     const { birds } = state.flock
     for (let i = 0; i < birds.length; i++) {
@@ -958,7 +972,8 @@ export function createSalarScene(container, cfg, agentNames = []) {
       encase('octa', WRAP_SKY, 0, 0.05, 0.6, 0.6, 1.5, 0.8)
     }
     cages.commit()
-    rods.commit(); balls.commit(); cones.commit(); ripples.commit()
+    for (const b of batches) b.commit()
+    ripples.commit()
     wingGeo.setDrawRange(0, wings * 3)
     wingGeo.attributes.position.needsUpdate = true
     wingGeo.attributes.normal.needsUpdate = true

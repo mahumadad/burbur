@@ -13,6 +13,8 @@ import { narrate } from '../src/sim/narrator.js'
 import { extraVoice } from '../src/audio/voices.js'
 import { worldById } from '../src/worlds/registry.js'
 import { createMossScene } from '../src/worlds/moss.js'
+import { facets } from './helpers/facets.js'
+import * as G from '../src/worlds/moss/geometry.js'
 
 // El escenario real necesita WebGL; este doble conserva escena y cámara de
 // three, así el render corre entero (salvo compilar shaders y pintar).
@@ -387,5 +389,16 @@ describe('escena de MUSGO', () => {
     const { world, state } = make()
     run(world, 12)
     for (const b of state.bears) expect(Math.abs(b.y - surfaceAt(state, CONFIG, b.x, b.z))).toBeLessThan(0.6)
+  })
+})
+
+describe('los bichos del MUSGO son figuras', () => {
+  it.each([['tardigrados', 360], ['rotiferos', 420], ['colembolos', 420], ['acaros', 520]])('%s: pocas caras, todas planas, y con patas que se mueven', (name, most) => {
+    const geo = { tardigrados: G.bearGeometry, rotiferos: G.rotiferGeometry, colembolos: G.springtailGeometry, acaros: () => G.miteGeometry(() => 0.37) }[name]()
+    const { faces, flat } = facets(geo)
+    expect(flat).toBe(faces)
+    expect(faces).toBeLessThan(most)
+    expect(geo.attributes.aLeg.count).toBe(geo.attributes.position.count)
+    expect(geo.attributes.aLeg.array.some((v, i) => i % 3 === 2 && v > 0)).toBe(true)
   })
 })

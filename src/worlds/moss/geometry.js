@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { faceted } from '../../render/engine/facets.js'
 
 // Las formas del mundo MUSGO, armadas por código. Los bichos miran hacia +x y
 // pisan en y = 0; cada vértice trae su color y, si es de una pata, de dónde sale.
@@ -181,123 +182,107 @@ export function cupGeometry() {
 }
 
 // ─── Bichos ────────────────────────────────────────────────────────────────
+// Son figuras, no maquetas: gemas de pocas caras enhebradas. Lo que los distingue es la
+// silueta (las ocho patas gordas, las dos ruedas, la horquilla, el terciopelo rojo).
+const gem = (at, r) => ball(at, r, 4, 2)          // octaedro
+const stone = (at, r) => ball(at, r, 6, 3)
+const stick = (a, b, ra, rb) => {                 // prisma de cuatro lados, de un solo tramo
+  const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), dir = to.clone().sub(from)
+  return new THREE.CylinderGeometry(rb, ra, dir.length(), 4, 1, true)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()))
+    .translate(...from.add(to).multiplyScalar(0.5).toArray())
+}
+const cut = (parts) => faceted(join(parts))
+
 export function bearGeometry() {
-  const cream = (x, y, z) => {
-    // El vientre deja ver la comida verde; el lomo es más claro.
-    const gut = Math.max(0, 1 - Math.hypot(x / 1.1, (y - 0.93) / 0.5, z / 0.6))
-    const fold = 0.95 + 0.05 * Math.cos(x * 9.5)
-    return [0.92 * fold - gut * 0.28, 0.82 * fold - gut * 0.06, 0.86 * fold - gut * 0.45]
-  }
-  const plump = (u) => 0.74 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 3.2)), 0.55)
-    * (1 + 0.035 * Math.cos(u * 15.2)) * (u > 0.45 ? 1 - (u - 0.45) * 0.62 : 1)
-  const parts = [piece(torso(1.62, plump).translate(0, 1.0, 0), cream)]
-  // El hocico redondo y los dos ojitos.
-  parts.push(piece(limb([1.38, 0.9, 0], [1.78, 0.8, 0], 0.27, 0.19, 12), [0.94, 0.76, 0.76]))
-  parts.push(piece(ball([1.79, 0.8, 0], [0.05, 0.12, 0.12], 10, 6), [0.35, 0.16, 0.10]))
+  const parts = []
+  // Cinco piedras en fila, de menta a rosa: el cuerpo gordito y sus anillos.
+  const row = [[-1.22, 0.92, 0.55], [-0.66, 1.02, 0.76], [0.0, 1.06, 0.84], [0.66, 1.02, 0.76], [1.22, 0.94, 0.56]]
+  row.forEach(([x, y, r], k) => parts.push(piece(stone([x, y, 0], [r * 0.72, r, r]), [0.62 + k * 0.09, 0.90 - k * 0.04, 0.70 + k * 0.045])))
+  parts.push(piece(stick([1.45, 0.88, 0], [1.88, 0.78, 0], 0.30, 0.16), [0.98, 0.62, 0.66]))
   for (const s of [-1, 1]) {
-    parts.push(piece(ball([1.30, 1.2, 0.36 * s], 0.095, 8, 6), [0.04, 0.02, 0.03]))
+    parts.push(piece(gem([1.42, 1.22, 0.34 * s], 0.13), [0.04, 0.02, 0.03]))
     for (let k = 0; k < 4; k++) {
       const last = k === 3
       const hip = [[0.98, 0.18, -0.62, -1.28][k], 0.68, (last ? 0.3 : 0.46) * s]
-      const foot = [hip[0] + (last ? -0.34 : 0.12), 0.1, (last ? 0.55 : 1.16) * s]
+      const foot = [hip[0] + (last ? -0.34 : 0.12), 0.04, (last ? 0.55 : 1.16) * s]
       const leg = [(k % 2 ? Math.PI : 0) + (s > 0 ? Math.PI : 0) + k * 0.5, 1]
       const at = { hip, leg, reach: 0.9 }
-      parts.push(piece(limb(hip, foot, 0.27, 0.17, 9), [0.86, 0.72, 0.70], at))
-      parts.push(piece(ball(foot, 0.175, 9, 6), [0.90, 0.76, 0.74], at))
-      for (const c of [-1, 0, 1]) {
-        const claw = [foot[0] + (last ? -0.2 : 0.2), 0.0, foot[2] + c * 0.12 + 0.05 * s]
-        parts.push(piece(limb([foot[0], 0.1, foot[2] + c * 0.08], claw, 0.045, 0.012, 4), [0.36, 0.20, 0.10], at))
-      }
+      parts.push(piece(stick(hip, [foot[0], 0.2, foot[2]], 0.36, 0.17), [0.98, 0.70, 0.72], at))
+      parts.push(piece(gem([foot[0] + (last ? -0.08 : 0.08), 0.12, foot[2]], [0.24, 0.13, 0.22]), [0.36, 0.20, 0.30], at))
     }
   }
-  return join(parts)
+  return cut(parts)
 }
 
 export function rotiferGeometry() {
-  const line = [[0.001, 0], [0.07, 0.02], [0.06, 0.25], [0.10, 0.45], [0.27, 0.72], [0.36, 1.0], [0.33, 1.3], [0.22, 1.52], [0.20, 1.62], [0.27, 1.76], [0.001, 1.8]]
-  const body = new THREE.LatheGeometry(line.map(([r, y]) => new THREE.Vector2(r, y)), 14)
-  const parts = [piece(body, (x, y) => (y > 0.6 && y < 1.3 ? [0.98, 0.66, 0.34] : [0.92, 0.94, 0.84]))]
-  parts.push(piece(ball([0.18, 1.6, 0.07], 0.045, 6, 5), [0.75, 0.05, 0.05]))
-  parts.push(piece(ball([0.18, 1.6, -0.07], 0.045, 6, 5), [0.75, 0.05, 0.05]))
-  // La corona: dos ruedas de cilios.
+  // Una copa de seis lados sobre su pie, y arriba dos ruedas de triángulos.
+  const line = [[0.001, 0], [0.09, 0.06], [0.08, 0.42], [0.40, 0.98], [0.24, 1.5], [0.001, 1.72]]
+  const body = new THREE.LatheGeometry(line.map(([r, y]) => new THREE.Vector2(r, y)), 6)
+  const parts = [piece(body, (x, y) => (y > 0.6 && y < 1.3 ? [1.0, 0.60, 0.24] : [0.80, 0.96, 0.90]))]
+  for (const s of [-1, 1]) parts.push(piece(gem([0.2, 1.56, 0.08 * s], 0.075), [0.85, 0.05, 0.08]))
   const hip = [0, 1.6, 0]
   for (const s of [-1, 1]) {
-    const c = [0, 1.86, 0.27 * s]
-    parts.push(piece(limb([0, 1.6, 0.08 * s], c, 0.1, 0.24, 10), [0.92, 0.94, 0.84]))
-    for (let k = 0; k < 22; k++) {
-      const a = (k / 22) * TAU
+    const c = [0, 1.88, 0.31 * s]
+    parts.push(piece(stick([0, 1.58, 0.08 * s], c, 0.09, 0.2), [0.80, 0.96, 0.90]))
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * TAU
       const at = (r, y) => [c[0] + Math.cos(a) * r, c[1] + y, c[2] + Math.sin(a) * r]
-      const cil = limb(at(0.22, 0), at(0.42, 0.13), 0.035, 0.014, 4)
-      parts.push(piece(cil, [0.92, 1.0, 0.92], { hip, leg: [a * s, 2], reach: 0.55 }))
+      parts.push(piece(stick(at(0.17, 0), at(0.45, 0.14), 0.075, 0.004), k % 2 ? [0.70, 1.0, 0.95] : [1.0, 0.80, 0.45], { hip, leg: [a * s, 2], reach: 0.55 }))
     }
   }
-  return join(parts)
+  return cut(parts)
 }
 
 export function springtailGeometry() {
-  const body = (u) => 0.40 * Math.pow(Math.max(0, 1 - u * u), 0.5) * (1 + 0.09 * Math.cos(u * 17)) * (0.9 - 0.18 * u)
-  const slate = (x, y) => {
-    const band = 0.72 + 0.28 * Math.cos(x * 13)
-    const back = 0.6 + 0.5 * Math.max(0, y - 0.4)
-    return [0.40 * band * back + 0.05, 0.44 * band * back + 0.06, 1.35 * band * back + 0.12]
-  }
-  const parts = [piece(torso(1.05, body, 16, 26).translate(-0.1, 0.56, 0), slate)]
-  parts.push(piece(ball([1.02, 0.60, 0], [0.33, 0.30, 0.30], 14, 10), [0.60, 0.58, 0.90]))
+  // Una fila de cristales añil que crecen y se achican: el cuerpo en segmentos.
+  const row = [[-1.02, 0.44, 0.20], [-0.68, 0.52, 0.32], [-0.24, 0.58, 0.40], [0.24, 0.60, 0.38], [0.64, 0.60, 0.30]]
+  const parts = row.map(([x, y, r], k) => piece(stone([x, y, 0], [r * 0.78, r, r]), k % 2 ? [0.46, 0.42, 1.0] : [0.24, 0.22, 0.78]))
+  parts.push(piece(gem([1.05, 0.62, 0], [0.42, 0.38, 0.38]), [0.80, 0.72, 1.0]))
   for (const s of [-1, 1]) {
-    parts.push(piece(ball([1.15, 0.72, 0.2 * s], 0.075, 8, 6), [0.03, 0.02, 0.06]))
-    // Antenas largas, en dos tramos.
-    parts.push(piece(limb([1.24, 0.70, 0.12 * s], [1.62, 1.06, 0.38 * s], 0.05, 0.04, 5), [0.80, 0.72, 0.86]))
-    parts.push(piece(limb([1.62, 1.06, 0.38 * s], [2.12, 1.02, 0.62 * s], 0.04, 0.015, 5), [0.92, 0.80, 0.72]))
+    parts.push(piece(gem([1.2, 0.76, 0.2 * s], 0.1), [0.03, 0.02, 0.06]))
+    parts.push(piece(stick([1.24, 0.74, 0.12 * s], [1.62, 1.16, 0.38 * s], 0.06, 0.045), [0.80, 0.72, 0.96]))
+    parts.push(piece(stick([1.62, 1.16, 0.38 * s], [2.16, 1.04, 0.62 * s], 0.05, 0.01), [1.0, 0.74, 0.60]))
     for (let k = 0; k < 3; k++) {
       const hip = [0.62 - k * 0.36, 0.42, 0.2 * s]
       const at = { hip, leg: [(k + (s > 0 ? 1 : 0)) % 2 ? Math.PI : 0, 1], reach: 0.7 }
-      const knee = [hip[0] + 0.05 - k * 0.05, 0.36, 0.52 * s]
-      parts.push(piece(limb(hip, knee, 0.06, 0.045, 5), [0.74, 0.66, 0.82], at))
-      parts.push(piece(limb(knee, [knee[0] + 0.05 - k * 0.08, 0.0, 0.70 * s], 0.045, 0.018, 5), [0.86, 0.76, 0.80], at))
+      const knee = [hip[0] + 0.05 - k * 0.05, 0.42, 0.56 * s]
+      parts.push(piece(stick(hip, knee, 0.07, 0.05), [0.74, 0.66, 0.96], at))
+      parts.push(piece(stick(knee, [knee[0] + 0.05 - k * 0.08, 0.0, 0.74 * s], 0.055, 0.01), [0.95, 0.76, 0.84], at))
     }
     // La furca, plegada bajo el vientre hacia adelante.
     const hinge = [-0.86, 0.34, 0]
     const at = { hip: hinge, leg: [0, 2], reach: 1 }
-    parts.push(piece(limb([-0.86, 0.32, 0.03 * s], [-0.42, 0.14, 0.09 * s], 0.07, 0.05, 5), [0.88, 0.80, 0.92], at))
-    parts.push(piece(limb([-0.42, 0.14, 0.09 * s], [0.22, 0.10, 0.16 * s], 0.05, 0.015, 5), [0.95, 0.88, 0.96], at))
+    parts.push(piece(stick([-0.86, 0.32, 0.03 * s], [-0.42, 0.14, 0.09 * s], 0.09, 0.06), [1.0, 0.80, 0.60], at))
+    parts.push(piece(stick([-0.42, 0.14, 0.09 * s], [0.22, 0.10, 0.16 * s], 0.06, 0.01), [1.0, 0.88, 0.70], at))
   }
-  return join(parts)
+  return cut(parts)
 }
 
 export function miteGeometry(rand) {
-  const red = (x, y, z) => {
-    const fold = 0.80 + 0.2 * Math.cos(x * 7 + Math.abs(z) * 3) * Math.cos(z * 6)
-    return [0.92 * fold, 0.10 * fold, 0.045 * fold]
+  // Un rubí erizado: el terciopelo son púas cortas, una por cara del lomo.
+  const body = ball([-0.15, 0.98, 0], [1.3, 0.82, 1.04], 8, 5)
+  const parts = [piece(body, (x, y) => [0.92, 0.05 + 0.10 * Math.max(0, y - 0.7), 0.06])]
+  for (let k = 0; k < 26; k++) {
+    // Espiral pareja sobre la mitad de arriba.
+    const up = 0.97 - (k / 26) * 0.95, r = Math.sqrt(1 - up * up), a = k * 2.4
+    const n = [Math.cos(a) * r, up, Math.sin(a) * r], long = 1.16 + rand() * 0.12
+    const at = (m) => [-0.15 + n[0] * 1.3 * m, 0.98 + n[1] * 0.82 * m, n[2] * 1.04 * m]
+    parts.push(piece(stick(at(0.9), at(long), 0.10, 0.006), k % 2 ? [1.0, 0.42, 0.22] : [0.98, 0.16, 0.30]))
   }
-  const plump = (u) => 0.92 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 2.4)), 0.5) * (1 - 0.14 * u) * (1 + 0.04 * Math.cos(u * 9))
-  const body = torso(1.3, plump, 26, 26).scale(1, 0.82, 1.06).translate(-0.15, 0.98, 0)
-  const parts = [piece(body, red)]
-  // El terciopelo: pelitos cortos por todo el lomo.
-  const p = body.attributes.position, n = body.attributes.normal
-  for (let k = 0; k < 420; k++) {
-    const i = (rand() * p.count) | 0
-    const a = [p.getX(i), p.getY(i), p.getZ(i)]
-    if (a[1] < 0.5) continue
-    const long = 0.13 + rand() * 0.1
-    const b = [a[0] + n.getX(i) * long - 0.05, a[1] + n.getY(i) * long, a[2] + n.getZ(i) * long]
-    parts.push(piece(limb(a, b, 0.03, 0.008, 3), (x, y, z) => {
-      const tip = Math.hypot(x - a[0], y - a[1], z - a[2]) / long
-      return [0.85 + 0.15 * tip, 0.10 + 0.42 * tip, 0.05 + 0.25 * tip]
-    }))
-  }
-  parts.push(piece(ball([1.2, 0.74, 0], [0.34, 0.24, 0.26], 10, 8), [0.72, 0.09, 0.05]))
+  parts.push(piece(gem([1.24, 0.74, 0], [0.42, 0.30, 0.32]), [0.80, 0.08, 0.08]))
   for (const s of [-1, 1]) {
-    parts.push(piece(ball([1.24, 0.95, 0.17 * s], 0.06, 8, 6), [0.03, 0.01, 0.01]))
-    parts.push(piece(limb([1.42, 0.68, 0.14 * s], [1.72, 0.42, 0.18 * s], 0.08, 0.03, 5), [0.86, 0.22, 0.10]))
+    parts.push(piece(gem([1.28, 0.98, 0.2 * s], 0.09), [0.03, 0.01, 0.01]))
+    parts.push(piece(stick([1.42, 0.68, 0.14 * s], [1.80, 0.40, 0.2 * s], 0.10, 0.01), [1.0, 0.40, 0.16]))
     for (let k = 0; k < 4; k++) {
       const hip = [0.86 - k * 0.42, 0.58, 0.5 * s]
       const a = [0.75, 0.28, -0.28, -0.75][k]
-      const knee = [hip[0] + Math.sin(a) * 0.55, 0.86, hip[2] + Math.cos(a) * 0.62 * s]
-      const foot = [hip[0] + Math.sin(a) * 1.15, 0.0, hip[2] + Math.cos(a) * 1.22 * s]
+      const knee = [hip[0] + Math.sin(a) * 0.55, 1.0, hip[2] + Math.cos(a) * 0.66 * s]
+      const foot = [hip[0] + Math.sin(a) * 1.15, 0.0, hip[2] + Math.cos(a) * 1.24 * s]
       const at = { hip, leg: [(k + (s > 0 ? 1 : 0)) % 2 ? Math.PI : 0, 1], reach: 1.4 }
-      parts.push(piece(limb(hip, knee, 0.13, 0.10, 6), [0.80, 0.12, 0.06], at))
-      parts.push(piece(limb(knee, foot, 0.10, 0.045, 6), [0.92, 0.26, 0.12], at))
+      parts.push(piece(stick(hip, knee, 0.14, 0.11), [0.86, 0.10, 0.08], at))
+      parts.push(piece(stick(knee, foot, 0.12, 0.01), [1.0, 0.34, 0.14], at))
     }
   }
-  return join(parts)
+  return cut(parts)
 }
