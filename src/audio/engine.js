@@ -3,6 +3,33 @@ import * as Tone from 'tone'
 import { flashToFreq } from './scale.js'
 import { createFaunaSamples } from './samples.js'
 
+/**
+ * Cable que solo existe mientras la voz suena. Un nodo conectado se calcula en
+ * cada bloque aunque esté mudo: con todas las voces enchufadas siempre, el hilo
+ * de audio no alcanzaba y el sonido se cortaba.
+ */
+function outlet(node, dest) {
+  let timer = null, until = 0, plugged = false
+  function plug() { if (!plugged) { node.connect(dest); plugged = true } }
+  function check() {
+    const left = until - Date.now()
+    timer = left > 0 ? setTimeout(check, left) : null
+    if (!timer) { node.disconnect(dest); plugged = false }
+  }
+  return {
+    /** Conecta por `sec` segundos; si ya venía sonando algo más largo, lo respeta. */
+    wake(sec) {
+      plug()
+      until = Math.max(until, Date.now() + sec * 1000)
+      if (!timer) timer = setTimeout(check, until - Date.now())
+    },
+    /** Sonido continuo: conectado mientras `on`, y un segundo más para apagarse. */
+    hold(on) {
+      if (on) { clearTimeout(timer); timer = null; plug() } else if (plugged && !timer) this.wake(1)
+    },
+  }
+}
+
 // Grafo de audio: cama naturalista + drone + voces de latido + capa de mundo.
 // Pensado para colapsar bien a mono; master con limiter (igual que el device).
 export async function createAudio(cfg) {
@@ -62,7 +89,9 @@ export async function createAudio(cfg) {
   }, 30000) // deriva glacial: pad flotante, más hipnótico
 
   // Cama: ruido rosado → filtro (modulado por viento).
-  const bedGain = new Tone.Gain(Tone.dbToGain(cfg.audio.volumes.bed)).connect(busWeather)
+  const bedGain = new Tone.Gain(Tone.dbToGain(cfg.audio.volumes.bed))
+  const bedOut = outlet(bedGain, busWeather)
+  bedOut.hold(true)
   const bedFilter = new Tone.Filter(500, 'lowpass').connect(bedGain)
   const noise = new Tone.Noise('pink').start()
   noise.connect(bedFilter)
@@ -78,7 +107,8 @@ export async function createAudio(cfg) {
   synth.connect(flashGain)
 
   // Grillos: ráfaga corta de ruido pasa-banda, paneada al azar.
-  const cricketPan = new Tone.Panner(0).connect(busActivity)
+  const cricketPan = new Tone.Panner(0)
+  const cricketOut = outlet(cricketPan, busActivity)
   const cricketFilter = new Tone.Filter(4200, 'bandpass').connect(cricketPan)
   cricketFilter.Q.value = 8
   const cricketEnv = new Tone.AmplitudeEnvelope({ attack: 0.005, decay: 0.05, sustain: 0, release: 0.03 }).connect(cricketFilter)
@@ -104,6 +134,7 @@ export async function createAudio(cfg) {
   let bedWind = 0, bedOn = true
   function applyBed() {
     const g = bedOn ? Tone.dbToGain(cfg.audio.volumes.bed) * (0.5 + bedWind) : 0
+    bedOut.hold(bedOn)
     bedGain.gain.rampTo(g, 0.3)
   }
   function setWind(w) {
@@ -115,6 +146,7 @@ export async function createAudio(cfg) {
 
   function cricket() {
     cricketPan.pan.value = Math.random() * 2 - 1
+    cricketOut.wake(1)
     cricketEnv.triggerAttackRelease(0.03)
   }
 
@@ -143,21 +175,26 @@ export async function createAudio(cfg) {
   const faunaPan = new Tone.Panner(0).connect(flashReverb)
 
   // Voz de canto: oscilador con barrido de tono + envolvente + pasabanda.
-  const songBP = new Tone.Filter(3000, 'bandpass').connect(faunaPan); songBP.Q.value = 3
+  const songBP = new Tone.Filter(3000, 'bandpass'); songBP.Q.value = 3
+  const songOut = outlet(songBP, faunaPan)
   const songEnv = new Tone.AmplitudeEnvelope({ attack: 0.004, decay: 0.04, sustain: 0.6, release: 0.03 }).connect(songBP)
   const songOsc = new Tone.Oscillator(2200, 'sine').start(); songOsc.connect(songEnv)
   // Chirrido: barrido de f0→f1 en `dur`, con la envolvente disparada.
   function chirp(f0, f1, dur, t) {
+    songOut.wake(t - Tone.now() + dur + 1)
     songOsc.frequency.setValueAtTime(f0, t)
     songOsc.frequency.linearRampToValueAtTime(f1, t + dur)
     songEnv.triggerAttackRelease(dur, t)
   }
 
   // Ululato grave (búho/chotacabras).
-  const hootEnv = new Tone.AmplitudeEnvelope({ attack: 0.09, decay: 0.25, sustain: 0.4, release: 0.25 }).connect(faunaPan)
+  const hootEnv = new Tone.AmplitudeEnvelope({ attack: 0.09, decay: 0.25, sustain: 0.4, release: 0.25 })
+  const hootMix = new Tone.Gain(1.6)
+  const hootOut = outlet(hootMix, faunaPan)
+  hootEnv.connect(hootMix)
   const hootOsc = new Tone.Oscillator(300, 'sine').start(); hootOsc.connect(hootEnv)
-  hootEnv.connect(new Tone.Gain(0.6).connect(faunaPan))
   function hoot(f, dur, t) {
+    hootOut.wake(t - Tone.now() + dur + 1)
     hootOsc.frequency.setValueAtTime(f, t)
     hootOsc.frequency.linearRampToValueAtTime(f * 0.92, t + dur)
     hootEnv.triggerAttackRelease(dur, t)
@@ -165,12 +202,15 @@ export async function createAudio(cfg) {
 
   // Graznido áspero (cuervos/córvidos): ruido pasabanda con barrido DESCENDENTE
   // (la inflexión típica del "craa") + un tono grave rasposo que le da cuerpo.
-  const cawBP = new Tone.Filter(1400, 'bandpass').connect(faunaPan); cawBP.Q.value = 3.2
+  const cawMix = new Tone.Gain(1)
+  const cawOut = outlet(cawMix, faunaPan)
+  const cawBP = new Tone.Filter(1400, 'bandpass').connect(cawMix); cawBP.Q.value = 3.2
   const cawEnv = new Tone.AmplitudeEnvelope({ attack: 0.006, decay: 0.16, sustain: 0, release: 0.06 }).connect(cawBP)
   const cawNoise = new Tone.Noise('pink').start(); cawNoise.connect(cawEnv)
-  const cawToneEnv = new Tone.AmplitudeEnvelope({ attack: 0.006, decay: 0.16, sustain: 0, release: 0.06 }).connect(new Tone.Gain(0.5).connect(faunaPan))
+  const cawToneEnv = new Tone.AmplitudeEnvelope({ attack: 0.006, decay: 0.16, sustain: 0, release: 0.06 }).connect(new Tone.Gain(0.5).connect(cawMix))
   const cawTone = new Tone.Oscillator(320, 'sawtooth').start(); cawTone.connect(cawToneEnv)
   function caw(t, dur = 0.16) {
+    cawOut.wake(t - Tone.now() + dur + 1)
     cawBP.frequency.setValueAtTime(1700, t)
     cawBP.frequency.linearRampToValueAtTime(780, t + dur)
     cawTone.frequency.setValueAtTime(330, t)
@@ -182,20 +222,28 @@ export async function createAudio(cfg) {
   // Golpe/pisada (animal que camina) + crujido de hojas.
   const thud = new Tone.MembraneSynth({ pitchDecay: 0.04, octaves: 4, envelope: { attack: 0.001, decay: 0.2, sustain: 0 } }).connect(faunaPan)
   thud.volume.value = -14
-  const rustleEnv = new Tone.AmplitudeEnvelope({ attack: 0.01, decay: 0.18, sustain: 0, release: 0.05 }).connect(new Tone.Filter(2600, 'highpass').connect(faunaPan))
+  const rustleEnv = new Tone.AmplitudeEnvelope({ attack: 0.01, decay: 0.18, sustain: 0, release: 0.05 })
+  const rustleHP = new Tone.Filter(2600, 'highpass')
+  rustleEnv.connect(rustleHP)
+  const rustleOut = outlet(rustleHP, faunaPan)
   const rustleNoise = new Tone.Noise('brown').start(); rustleNoise.connect(rustleEnv)
+  function rustle(dur, t) { rustleOut.wake(1.5); rustleEnv.triggerAttackRelease(dur, t) }
 
   // Insecto/textura aguda.
-  const buzzFilter = new Tone.Filter(5200, 'bandpass').connect(faunaPan); buzzFilter.Q.value = 7
+  const buzzFilter = new Tone.Filter(5200, 'bandpass'); buzzFilter.Q.value = 7
+  const buzzOut = outlet(buzzFilter, faunaPan)
   const buzzEnv = new Tone.AmplitudeEnvelope({ attack: 0.004, decay: 0.1, sustain: 0.2, release: 0.05 }).connect(buzzFilter)
   const buzzNoise = new Tone.Noise('white').start(); buzzNoise.connect(buzzEnv)
+  function buzz(dur, t) { buzzOut.wake(1.5); buzzEnv.triggerAttackRelease(dur, t) }
 
   // Voz de la CÉLULA: un "bloop" húmedo y redondo (nada de pájaro) para los
   // eventos del mundo interior (organelos, motores, invasores).
-  const bloopLP = new Tone.Filter(700, 'lowpass').connect(faunaPan); bloopLP.Q.value = 2.5
+  const bloopLP = new Tone.Filter(700, 'lowpass'); bloopLP.Q.value = 2.5
+  const bloopOut = outlet(bloopLP, faunaPan)
   const bloopEnv = new Tone.AmplitudeEnvelope({ attack: 0.004, decay: 0.16, sustain: 0, release: 0.08 }).connect(bloopLP)
   const bloopOsc = new Tone.Oscillator(200, 'sine').start(); bloopOsc.connect(bloopEnv)
   function bloop(f, t) {
+    bloopOut.wake(1.5)
     bloopOsc.frequency.setValueAtTime(f * 1.4, t)
     bloopOsc.frequency.exponentialRampToValueAtTime(f, t + 0.12) // caidita "gota"
     bloopEnv.triggerAttackRelease(0.13, t)
@@ -204,21 +252,24 @@ export async function createAudio(cfg) {
   // Voz de la NEURONA: un tick eléctrico seco y corto (nada húmedo — la célula
   // ya tomó ese registro). Más agudo para interneuronas (disparo rápido), más
   // grave para la glía. El sonido propio del mundo (clicks de spike, ritmos) es F5.
-  const tickBP = new Tone.Filter(2600, 'bandpass').connect(faunaPan); tickBP.Q.value = 4
+  const tickBP = new Tone.Filter(2600, 'bandpass'); tickBP.Q.value = 4
+  const tickOut = outlet(tickBP, faunaPan)
   const tickEnv = new Tone.AmplitudeEnvelope({ attack: 0.001, decay: 0.03, sustain: 0, release: 0.02 }).connect(tickBP)
   const tickNoise = new Tone.Noise('white').start(); tickNoise.connect(tickEnv)
-  function tick(hz) { tickBP.frequency.value = hz; try { tickEnv.triggerAttackRelease(0.02) } catch (_) {} }
+  function tick(hz) { tickOut.wake(1); tickBP.frequency.value = hz; try { tickEnv.triggerAttackRelease(0.02) } catch (_) {} }
 
   // ─── Click del SPIKE (mundo neurona) ──────────────────────────────────────
   // Un potencial de acción sonificado es literalmente esto: un click seco y
   // brevísimo, sin reverb. Muchos juntos suenan a lluvia / palomitas de maíz —
   // el registro multiunidad real. Paneado por la posición de la neurona.
-  const spikeGain = new Tone.Gain(0.30).connect(busActivity)
+  const spikeGain = new Tone.Gain(0.30)
+  const spikeOut = outlet(spikeGain, busActivity)
   const spikePan = new Tone.Panner(0).connect(spikeGain)
   const spikeBP = new Tone.Filter(2800, 'bandpass').connect(spikePan); spikeBP.Q.value = 1.1
   const spikeEnv = new Tone.AmplitudeEnvelope({ attack: 0.0004, decay: 0.008, sustain: 0, release: 0.004 }).connect(spikeBP)
   const spikeNoise = new Tone.Noise('white').start(); spikeNoise.connect(spikeEnv)
   function spike(pan = 0, bright = 1) {
+    spikeOut.wake(1)
     spikePan.pan.value = Math.max(-1, Math.min(1, pan))
     spikeBP.frequency.value = 1700 + bright * 2400
     try { spikeEnv.triggerAttackRelease(0.006) } catch (_) {}
@@ -243,9 +294,9 @@ export async function createAudio(cfg) {
       else if (extra === 'bloop') bloop(150 + rand() * 90, t)
       else if (extra === 'honk') { caw(t, 0.12); caw(t + 0.2, 0.1) }
       else if (extra === 'chirp') chirp(1500, 1900 + rand() * 300, 0.07, t)
-      else if (extra === 'step') { thud.triggerAttackRelease(55 + rand() * 25, 0.14, t); rustleEnv.triggerAttackRelease(0.1, t + 0.02) }
-      else if (extra === 'rustle') rustleEnv.triggerAttackRelease(0.06, t)
-      else if (extra === 'buzz') buzzEnv.triggerAttackRelease(0.16, t)
+      else if (extra === 'step') { thud.triggerAttackRelease(55 + rand() * 25, 0.14, t); rustle(0.1, t + 0.02) }
+      else if (extra === 'rustle') rustle(0.06, t)
+      else if (extra === 'buzz') buzz(0.16, t)
     } else if (type === 'flying_animal') {
       if (/owl|nightjar|tucúquere|tucuquere|lechuza|concón|concon/.test(n)) { hoot(260 + rand() * 60, 0.35, t); hoot(240, 0.4, t + 0.5) }
       else if (/crow|jay|magpie|rook|raven|tiuque|jote|traro|tordo/.test(n)) { const reps = 1 + ((rand() * 3) | 0); for (let k = 0; k <= reps; k++) caw(t + k * (0.22 + rand() * 0.1), 0.14 + rand() * 0.06) }
@@ -257,10 +308,10 @@ export async function createAudio(cfg) {
       }
     } else if (type === 'walking_animal') {
       thud.triggerAttackRelease(50 + rand() * 30, 0.16, t)
-      rustleEnv.triggerAttackRelease(0.14, t + 0.02)
+      rustle(0.14, t + 0.02)
     } else if (type === 'static_object') {
-      if (/stream/.test(n)) buzzEnv.triggerAttackRelease(0.25, t) // agua
-      else buzzEnv.triggerAttackRelease(0.1, t)
+      if (/stream/.test(n)) buzz(0.25, t) // agua
+      else buzz(0.1, t)
     } else if (type === 'organelle' || type === 'invader' || type === 'motor' ||
                type === 'structure' || type === 'signal') {
       // Vida celular: bloops por tipo. Invasores más agudos; motores, graves.
@@ -270,23 +321,24 @@ export async function createAudio(cfg) {
                type === 'neurotransmitter' || type === 'tissue') {
       tick(type === 'interneuron' ? 3400 : type === 'glia' ? 1200 : 2600)
     } else if (type === 'soil_fauna') {
-      rustleEnv.triggerAttackRelease(0.08, t) // roce menudo de bicho de suelo
+      rustle(0.08, t) // roce menudo de bicho de suelo
     } else if (type === 'mycelium' || type === 'colony') {
       // Húmedo y grave: el "pico eléctrico" que emite la red (Adamatzky).
       bloop(80 + rand() * 60, t)
     } else if (type === 'substrate') {
-      buzzEnv.triggerAttackRelease(0.12, t) // madera/materia que cruje
+      buzz(0.12, t) // madera/materia que cruje
     } else {
       chirp(700, 620, 0.14, t) // humano: silbido suave
     }
   }
   function insect(dir) {
     faunaPan.pan.value = PAN[dir] ?? 0
-    try { buzzEnv.triggerAttackRelease(0.06, Tone.now()) } catch (_) {}
+    try { buzz(0.06, Tone.now()) } catch (_) {}
   }
 
   // ─── Trueno: sub-retumbo + ruido filtrado + chasquido, potente ────────────
-  const thunderOut = new Tone.Gain(1.0).connect(busWeather)
+  const thunderOut = new Tone.Gain(1.0)
+  const thunderCable = outlet(thunderOut, busWeather)
   const thunderGain = new Tone.Gain(0).connect(thunderOut)
   const thunderFilter = new Tone.Filter(180, 'lowpass').connect(thunderGain)
   const thunderNoise = new Tone.Noise('brown').start(); thunderNoise.connect(thunderFilter)
@@ -298,6 +350,7 @@ export async function createAudio(cfg) {
   function thunder(intensity = 1) {
     const t = Tone.now()
     const dur = 2.8 + intensity * 2
+    thunderCable.wake(dur + 1)
     try {
       crack.triggerAttackRelease(0.25, t)
       thunderGain.gain.cancelScheduledValues(t)
@@ -313,20 +366,24 @@ export async function createAudio(cfg) {
   }
 
   // ─── Lluvia: siseo de banda ancha + goteo individual ──────────────────────
-  const rainOut = new Tone.Gain(0).connect(busWeather)
+  const rainOut = new Tone.Gain(0)
+  const rainCable = outlet(rainOut, busWeather)
   const rainHP = new Tone.Filter(900, 'highpass').connect(rainOut)
   const rainNoise = new Tone.Noise('white').start(); rainNoise.connect(rainHP)
   function setRain(i) {
     const g = Math.max(0, Math.min(1, i))
+    rainCable.hold(g > 0)
     rainOut.gain.rampTo(g * 0.5, 0.4)
     rainHP.frequency.rampTo(700 + g * 1500, 0.4)
   }
   // Gota: tic corto y agudo, paneado.
-  const dripPan = new Tone.Panner(0).connect(busWeather)
+  const dripPan = new Tone.Panner(0)
+  const dripOut = outlet(dripPan, busWeather)
   const dripFilter = new Tone.Filter(3000, 'bandpass').connect(dripPan); dripFilter.Q.value = 3
   const dripEnv = new Tone.AmplitudeEnvelope({ attack: 0.001, decay: 0.02, sustain: 0, release: 0.01 }).connect(dripFilter)
   const dripNoise = new Tone.Noise('white').start(); dripNoise.connect(dripEnv)
   function drip() {
+    dripOut.wake(1)
     dripPan.pan.value = Math.random() * 2 - 1
     dripFilter.frequency.value = 1800 + Math.random() * 3200
     try { dripEnv.triggerAttackRelease(0.01) } catch (_) {}
@@ -336,11 +393,13 @@ export async function createAudio(cfg) {
   // Marejada: ruido filtrado grave que sube y baja como un set de olas.
   const surgeNoise = new Tone.Noise('brown').start()
   const surgeFilter = new Tone.Filter({ type: 'lowpass', frequency: 220, Q: 0.8 })
-  const surgeGain = new Tone.Gain(0).connect(busWeather)
+  const surgeGain = new Tone.Gain(0)
+  const surgeOut = outlet(surgeGain, busWeather)
   surgeNoise.connect(surgeFilter)
   surgeFilter.connect(surgeGain)
   function surge(intensity) {
     const i = Math.max(0, Math.min(1, intensity))
+    surgeOut.hold(i > 0)
     surgeGain.gain.rampTo(i * 0.5, 0.4)
     surgeFilter.frequency.rampTo(180 + i * 520, 0.6)
   }
