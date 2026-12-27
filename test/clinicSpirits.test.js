@@ -650,3 +650,48 @@ describe('las oleadas y el umbral', () => {
     for (const d of state.doctors) expect(reach(d)).toBeLessThan(25)
   })
 })
+
+describe('la flor del ojo, arriba', () => {
+  it('viene a ratos: casi siempre el techo está libre, y se abre y se cierra sin saltos', () => {
+    for (const seed of [2, 7, 11]) {
+      let open = 0, times = 0, was = 0, longest = 0, run = 0, away = 0, gone = 0
+      tour(seed, 1800, (st) => {
+        const { k } = st.lamp
+        expect(k).toBeGreaterThanOrEqual(0)
+        expect(k).toBeLessThanOrEqual(1)
+        expect(Math.abs(k - was)).toBeLessThan(0.05)
+        if (k > 0 && was === 0) times++
+        run = k > 0 ? run + 0.1 : 0
+        gone = k > 0 ? 0 : gone + 0.1
+        if (k > 0) open += 0.1
+        longest = Math.max(longest, run); away = Math.max(away, gone)
+        was = k
+      })
+      expect(times).toBeGreaterThanOrEqual(8)
+      expect(open / 1800).toBeLessThan(0.25)
+      expect(longest).toBeLessThan(45)
+      expect(away).toBeLessThan(240)
+    }
+  })
+  it('al llegar no está', () => {
+    tour(7, 20, (st) => expect(st.lamp.k).toBe(0))
+  })
+  it('la luz que baja a la coronilla sale de ella', () => {
+    let seen = 0
+    tour(7, 3600, (st) => {
+      if (!(st.crown.down > 0.5 && st.crown.k > 0.5)) return
+      seen++
+      expect(st.lamp.k).toBeGreaterThan(0.6)
+    })
+    expect(seen).toBeGreaterThan(0)
+  })
+  it('deja el espacio libre a las visitas gigantes y al umbral', () => {
+    let grand = 0, still = 0
+    for (const seed of [2, 7]) tour(seed, 3600, (st) => {
+      if (st.grand.active && st.grand.t > 8) { grand++; expect(st.lamp.k).toBe(0) }
+      if (hushAt(CONFIG, st.tide, st.t) === 1) { still++; expect(st.lamp.k).toBe(0) }
+    })
+    expect(grand).toBeGreaterThan(0)
+    expect(still).toBeGreaterThan(0)
+  })
+})

@@ -374,6 +374,17 @@ describe('escena de la CLÍNICA', () => {
     run(world, 14)
     expect(ray.visible).toBe(false)
   })
+  it('la flor del ojo y su haz solo se dibujan cuando se abre', () => {
+    const { world, stage, state } = make()
+    const flower = named(stage.scene, 'lampara'), beam = named(stage.scene, 'haz')
+    run(world, 1)
+    expect([flower.visible, beam.visible]).toEqual([false, false])
+    state.lamp.wait = 0
+    run(world, 5)
+    expect([flower.visible, beam.visible]).toEqual([true, true])
+    expect(flower.material.uniforms.uOpen.value).toBe(1)
+    expect(beam.material.uniforms.uOpen.value).toBe(1)
+  })
   it('la gran boa se dibuja solo cuando pasa; la sala se oscurece y la escena avisa cuánto pesa', () => {
     const { world, stage, state } = make()
     const eco = ecoFor(), body = named(stage.scene, 'gran-boa'), head = named(stage.scene, 'gran-boa-cabeza')
@@ -473,7 +484,8 @@ describe('escena de la CLÍNICA', () => {
   })
   it('todos los ojos se dibujan, y miran a la cámara cuando toca', () => {
     const { world, stage, state } = make()
-    run(world, 1)
+    state.lamp.wait = 0 // con la flor abierta, para contar también su ojo
+    run(world, 5)
     const eyes = named(stage.scene, 'ojos'), gaze = eyes.geometry.attributes.aGaze
     const facing = () => {
       let sum = 0

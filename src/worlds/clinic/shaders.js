@@ -408,7 +408,7 @@ export { QUAD_VERT }
 /** La lámpara: una flor de pétalos dentro de pétalos. */
 export const LAMP_FRAG = `
   ${COMMON}
-  uniform float uBeat;
+  uniform float uBeat; uniform float uOpen;
   varying vec2 vUv; varying vec3 vW;
   void main(){
     float r = length(vUv), a = atan(vUv.y, vUv.x);
@@ -418,6 +418,7 @@ export const LAMP_FRAG = `
       float turn = uT * 0.06 * (mod(l, 2.0) * 2.0 - 1.0);
       float lobe = abs(cos((a + turn) * n * 0.5));
       float edge = (0.98 - l * 0.145 + uBeat * 0.02 * sin(uT * 1.14 + l)) * (0.84 + 0.16 * pow(lobe, 0.6));
+      edge *= smoothstep(0.0, 1.0, uOpen * 1.6 - (5.0 - l) * 0.12); // se abre de adentro hacia afuera
       float in_ = edge - r;
       float cover = smoothstep(0.0, 0.008, in_);
       vec3 c = mix(pal(l * 0.23 + uHue + 0.35), pal(l * 0.23 + uHue + 0.55), smoothstep(0.0, 0.16, in_));
@@ -450,14 +451,14 @@ export const HALO_FRAG = `
 /** El haz que baja de la lámpara al paciente. */
 export const BEAM_FRAG = `
   ${COMMON}
-  uniform float uLift;
+  uniform float uLift; uniform float uOpen;
   varying vec2 vUv; varying vec3 vW;
   void main(){
     vec2 q = vUv * 0.5 + 0.5;
     float line = pow(0.5 + 0.5 * sin(q.x * 6.28318 * 16.0 + uT * 0.3), 6.0);
     float run = 0.6 + 0.4 * sin(q.y * 26.0 + uT * 1.6);
     float k = (0.04 + line * 0.16 * run) * smoothstep(0.0, 0.2, q.y) * (1.0 - smoothstep(0.8, 1.0, q.y));
-    gl_FragColor = vec4(mix(pal(q.x * 2.0 + uHue), vec3(1.0, 0.72, 0.28), uLift) * k * (0.6 + uLift), 1.0);
+    gl_FragColor = vec4(mix(pal(q.x * 2.0 + uHue), vec3(1.0, 0.72, 0.28), uLift) * k * (0.6 + uLift) * uOpen, 1.0);
   }`
 
 /** El paciente: una silueta negra; el color solo le corre por el borde. */

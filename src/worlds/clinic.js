@@ -16,7 +16,7 @@ import { createGreatBoa } from './clinic/greatBoa.js'
 import { APPARITION_POINTS, createApparitions } from './clinic/apparitions.js'
 
 // MUNDO CLÍNICA — una sala redonda que respira, vista desde adentro. Al centro, un
-// paciente medita bajo una lámpara que es una flor con un ojo; alrededor, doctores
+// paciente medita, y a ratos se le abre arriba una flor con un ojo; alrededor, doctores
 // tótem, ojos y serpientes de cuentas. Cada tanto pasan seres dorados. Quién viene
 // y cuándo lo decide sim/clinicField.js; este archivo solo lo dibuja. Espíritus,
 // ángeles, humos y flores se dibujan en clinic/apparitions.js.
@@ -130,11 +130,11 @@ export function createClinicScene(container, cfg, agentNames = []) {
   }
 
   // ─── Lámpara, haz, cojín y paciente ───────────────────────────────────────
-  const lampU = { uBeat: { value: 0 } }, liftU = { uLift: { value: 0 } }
+  const openU = { uOpen: { value: 0 } }, lampU = { uBeat: { value: 0 }, ...openU }, liftU = { uLift: { value: 0 } }
   const flower = add('lampara', new THREE.PlaneGeometry(lamp.size * 2, lamp.size * 2),
     shader(lampU, S.QUAD_VERT, S.LAMP_FRAG, { transparent: true, side: THREE.DoubleSide }))
   flower.position.copy(lampAt)
-  const beam = add('haz', new THREE.CylinderGeometry(2.2, 5.2, 1, 48, 1, true), shader(liftU, S.QUAD_VERT, S.BEAM_FRAG, glow))
+  const beam = add('haz', new THREE.CylinderGeometry(2.2, 5.2, 1, 48, 1, true), shader({ ...liftU, ...openU }, S.QUAD_VERT, S.BEAM_FRAG, glow))
   beam.renderOrder = 3
   add('tarima', G.daisGeometry(P.patient.low), ornate([10, 3]))
   add('zafu', G.zafuGeometry(P.patient.low), ornate([1, 1]))
@@ -423,9 +423,11 @@ export function createClinicScene(container, cfg, agentNames = []) {
     else aim.set(0, state.patient.y, 0)
     focus.lerp(aim, 1 - Math.exp(-2 * step))
 
+    const open = openU.uOpen.value = smooth(state.lamp.k)
+    flower.visible = beam.visible = open > 0
     flower.quaternion.copy(camera.quaternion)
     dir.subVectors(camera.position, lampAt).normalize()
-    eye(dir.x * 0.6, lamp.y + dir.y * 0.6, dir.z * 0.6, 2.1 + 0.1 * Math.sin(clock * 1.14), 0.14, state.patient.lift * 0.5, 0.92)
+    eye(dir.x * 0.6, lamp.y + dir.y * 0.6, dir.z * 0.6, Math.max(0.001, (2.1 + 0.1 * Math.sin(clock * 1.14)) * open), 0.14, state.patient.lift * 0.5, 0.92 * open)
     const { y } = state.patient
     patient.position.y = y
     // Sentado apenas se mueve; cuando flota se mece un poco. Respira con la sala.

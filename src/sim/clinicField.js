@@ -76,6 +76,7 @@ export function createClinic(cfg, slotClass, rand = Math.random) {
     patient: { x: 0, y: cfg.patient.low, lift: 0, risen: false },
     fold: 0, foldT: -1, foldWait: cfg.fold.firstAfter,
     gaze: 0, gazeT: 0, gazeWait: cfg.gaze.firstAfter,
+    lamp: { k: 0, t: -1, wait: cfg.lamp.firstAfter, n: 0 },
     breath: 0,
     said: {},
   }
@@ -398,6 +399,22 @@ function stepHall(state, cfg, dt, look, events, rand) {
   state.gaze = toward(state.gaze, state.gazeT > 0 ? 1 : 0, dt * 0.9)
 }
 
+/** La flor con el ojo se abre sola a ratos, o cuando baja la luz; las visitas grandes la cierran. */
+function stepLamp(state, cfg, dt) {
+  const { lamp, crown, grand, great } = state, { everySec, openSec, staySec, closeSec } = cfg.lamp
+  const taken = grand.active || great.active || hushAt(cfg, state.tide, state.t) > 0
+  if (lamp.t >= 0) lamp.t += dt
+  else lamp.wait -= dt
+  if (lamp.wait <= 0 && lamp.t < 0 && !taken) lamp.t = 0
+  if (crown.active) lamp.t = Math.max(lamp.t, 0)
+  if (taken || (lamp.t > openSec + staySec && !crown.active)) {
+    // La próxima pausa cambia de una vez a otra, sin gastar el azar de los demás.
+    if (lamp.t >= 0) lamp.wait = everySec[0] + (everySec[1] - everySec[0]) * ((++lamp.n * 0.618) % 1)
+    lamp.t = -1
+  }
+  lamp.k = lamp.t >= 0 ? toward(lamp.k, 1, dt / openSec) : toward(lamp.k, 0, dt / closeSec)
+}
+
 /** Avanza la clínica. Devuelve los sucesos del cuadro. */
 export function stepClinic(state, cfg, dt, eco, rand = Math.random) {
   const events = []
@@ -405,6 +422,7 @@ export function stepClinic(state, cfg, dt, eco, rand = Math.random) {
   stepTide(state, state.own, cfg, dt, (kind, extra) => tell(state, cfg, events, kind, extra))
   stepVisit(state, cfg, dt, events, rand)
   stepSpirits(state, state.own, cfg, dt, (kind, extra) => tell(state, cfg, events, kind, extra))
+  stepLamp(state, cfg, dt)
   stepPurge(state, cfg, dt, events)
   stepSun(state, cfg, dt)
   stepDoors(state, cfg, dt)

@@ -6,7 +6,8 @@ import { phaseES, weatherES } from '../../i18n.js'
 export const CONFIG = {
   // La sala: `doors` puertas-túnel en el muro y una columna entre cada par.
   hall: { radius: 54, wall: 15, height: 46, doors: 8, columns: 33 },
-  lamp: { y: 22, size: 9.5 },
+  // La flor con el ojo ocupa medio techo: viene a ratos, y con la luz de la coronilla.
+  lamp: { y: 22, size: 9.5, firstAfter: 45, everySec: [90, 140], openSec: 3, staySec: 14, closeSec: 4 },
   // Medita sentado. `low` y `high` son la altura del pecho; `crown`, cuánto más arriba le
   // queda la coronilla; `face`, hacia dónde mira.
   patient: { low: 5.2, high: 9.5, breathSec: 5.5, crown: 3.7, face: 1.4 },
