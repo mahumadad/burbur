@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { PerspectiveCamera, Vector3, Scene, Matrix4 } from 'three'
+import { Box3, PerspectiveCamera, Vector3, Scene, Matrix4 } from 'three'
 import { CONFIG, CENSUS, LEXICON, PROFILE, slotClass } from '../src/worlds/clinic/definition.js'
 import { EVENT_KINDS, createClinic, stepClinic } from '../src/sim/clinicField.js'
 import { lensNDC } from '../src/render/lens.js'
@@ -74,7 +74,7 @@ describe('léxico y censo de la CLÍNICA', () => {
   })
   it('cada espíritu, ángel y humo se cuenta con su frase, y el paciente según cómo quedó', () => {
     const say = (kind, target, mode) => narrate({ type: 'moment', kind, target, mode }, ctx, () => 0.5, LEXICON).log
-    const lists = [['spirit', Object.keys(CONFIG.spirits.forms)], ['enter', [...Object.keys(CONFIG.spirits.forms), 'brasa', 'flores']], ['gift', ['oro', 'siembra', 'florece']], ['angel', Object.keys(CONFIG.angels.forms)], ['smoke', Object.keys(CONFIG.smoke.kinds)]]
+    const lists = [['spirit', Object.keys(CONFIG.spirits.forms)], ['enter', [...Object.keys(CONFIG.spirits.forms), 'brasa', 'flores']], ['gift', ['oro', 'siembra', 'florece']], ['angel', Object.keys(CONFIG.angels.forms)], ['smoke', Object.keys(CONFIG.smoke.kinds)], ['grand', Object.keys(CONFIG.grand.forms)]]
     for (const [kind, targets] of lists) {
       const lines = targets.map((t) => say(kind, t))
       expect(new Set(lines).size, kind).toBe(targets.length)
@@ -90,6 +90,11 @@ describe('léxico y censo de la CLÍNICA', () => {
       expect(n).not.toMatch(/ayahuasca|tabaco|chacruna|ajo|sacha|lupuna|sanango|ayahuma|tangarana|toé|huasca/i)
     }
     for (const title of ['doctor ', 'doctorcito ', 'princesa ']) expect(names.some((n) => n.startsWith(title))).toBe(true)
+  })
+  it('la persona medita sentada: ya nadie habla de una camilla', () => {
+    const all = [...EVENT_KINDS.map((kind) => LEXICON.byKind[kind](ctx, {}).log), JSON.stringify([LEXICON.actions, LEXICON.ambient])].join(' ')
+    expect(all).not.toMatch(/camilla|acostad|se acuesta/)
+    expect(LEXICON.byKind.crown(ctx, {}).log).toMatch(/coronilla/)
   })
   it('lo que tiene un verbo en singular tiene nombre en singular', () => {
     for (const { name } of CENSUS) expect(name).not.toMatch(/^(los|las) /)
@@ -196,6 +201,44 @@ describe('escena de la CLÍNICA', () => {
     }
     expect(sizes.size).toBe(5)
   }, 20000)
+  it('el carro es un templo con alas: ruedas dentro de ruedas con ojos y siete caballos que no pisan al paciente', () => {
+    const { world, stage, state } = make()
+    const has = (name, k) => [...named(stage.scene, name).geometry.attributes.aPart.array].includes(k)
+    Object.assign(state.visit, { active: false, wait: 0, form: 'altos', count: 1, sun: false, said: 0 })
+    run(world, 11)
+    expect(Math.abs(at(named(stage.scene, 'caballos'), 0).determinant())).toBeLessThan(1e-6)
+    Object.assign(state.visit, { active: false, wait: 0, form: 'carruaje', count: 1, sun: false, said: 0 })
+    run(world, 11)
+    const horses = named(stage.scene, 'caballos'), g = state.golden[0]
+    expect(at(horses, 0).determinant()).toBeCloseTo(1, 3)
+    for (const name of ['ruedas', 'carruajes']) expect(has(name, 10), name).toBe(true) // ojos
+    expect(has('carruajes', 8)).toBe(true) // alas
+    for (const name of ['carruajes', 'ruedas', 'caballos']) {
+      const { geometry } = named(stage.scene, name)
+      expect(geometry.attributes.position.array.every(Number.isFinite)).toBe(true)
+      geometry.computeBoundingBox()
+    }
+    const temple = named(stage.scene, 'carruajes').geometry.boundingBox, team = horses.geometry.boundingBox
+    expect(temple.max.y).toBeGreaterThan(17)
+    expect(temple.max.y).toBeLessThan(24) // cabe por la puerta
+    expect(Math.max(temple.max.z, team.max.z)).toBeLessThan(8.5)
+    expect(Math.hypot(g.x, g.z) - team.max.x).toBeGreaterThan(4.5) // el borde de la tarima
+  }, 20000)
+  it('en el umbral la sala se apaga, los ojos se cierran y la escena pide silencio', () => {
+    const { world, stage, state } = make(), eco = ecoFor()
+    const run = (world, sec) => { for (let i = 0; i < sec * 20; i++) world.update(swarm, 0.05, eco) }
+    run(world, 2)
+    expect(eco.hush).toBe(0)
+    const { uGain } = named(stage.scene, 'columnas').material.uniforms, lit = uGain.value
+    state.visit.wait = 500
+    state.tide.t = state.tide.len
+    run(world, 26)
+    expect(eco.hush).toBe(1)
+    expect(uGain.value).toBeLessThan(lit * 0.8)
+    expect(eco.trance).toBeLessThan(0.12)
+    const look = named(stage.scene, 'ojos').geometry.attributes.aLook
+    for (let i = 0; i < look.count; i++) expect(look.getY(i)).toBeLessThan(0.05)
+  }, 20000)
   it('la purga se ve salir, la mancha del piso se achica y la persona se aclara', () => {
     const { world, stage, state } = make()
     run(world, 1)
@@ -299,6 +342,38 @@ describe('escena de la CLÍNICA', () => {
     // La luz del cuerpo también alcanza a la sala.
     expect(named(stage.scene, 'piso').material.uniforms.uSpell).toBe(uSpell)
   })
+  it('el paciente medita sentado en un zafu, y su coronilla es lo más alto', () => {
+    const { world, stage, state } = make()
+    run(world, 4)
+    expect(stage.scene.getObjectByName('camilla')).toBeUndefined()
+    const box = (name) => { const m = named(stage.scene, name); m.updateMatrixWorld(true); return new Box3().setFromObject(m, true) }
+    const body = box('paciente'), seat = box('zafu'), size = body.getSize(new Vector3())
+    expect(size.y).toBeGreaterThan(size.x)
+    expect(size.y).toBeGreaterThan(size.z)
+    // Apoyado: ni flotando sobre el cojín ni hundido en él.
+    expect(body.min.y).toBeLessThan(seat.max.y)
+    expect(body.min.y).toBeGreaterThan(seat.min.y)
+    expect(Math.abs(body.max.y - state.patient.y - CONFIG.patient.crown)).toBeLessThan(0.15)
+    expect(seat.max.x).toBeLessThan(5.5)
+  })
+  it('la luz se dibuja solo cuando baja, y termina justo en la coronilla', () => {
+    const { world, stage, state } = make()
+    const ray = named(stage.scene, 'luz-coronilla')
+    const { uCrown } = named(stage.scene, 'paciente').material.uniforms
+    run(world, 1)
+    expect(ray.visible).toBe(false)
+    expect(uCrown.value.x).toBe(0)
+    state.visit.wait = 60
+    state.crown.wait = 0
+    run(world, 9)
+    expect(ray.visible).toBe(true)
+    expect(uCrown.value.x).toBeGreaterThan(0.9)
+    const span = new Box3().setFromObject(ray)
+    expect(Math.abs(span.min.y - state.patient.y - CONFIG.patient.crown)).toBeLessThan(0.3)
+    expect(span.max.y).toBeGreaterThan(CONFIG.lamp.y - 1)
+    run(world, 14)
+    expect(ray.visible).toBe(false)
+  })
   it('la gran boa se dibuja solo cuando pasa; la sala se oscurece y la escena avisa cuánto pesa', () => {
     const { world, stage, state } = make()
     const eco = ecoFor(), body = named(stage.scene, 'gran-boa'), head = named(stage.scene, 'gran-boa-cabeza')
@@ -313,6 +388,7 @@ describe('escena de la CLÍNICA', () => {
     expect(body.visible && head.visible).toBe(true)
     expect(uWeight.value).toBe(1)
     expect(eco.weight).toBe(1)
+    expect(eco.rough).toBe(1)
     const { position, normal } = body.geometry.attributes
     for (const v of [...position.array, ...normal.array]) if (!Number.isFinite(v)) throw new Error('NaN en la boa')
     // La cabeza va en la punta del cuerpo, y el cuerpo tiene grosor.
@@ -322,6 +398,28 @@ describe('escena de la CLÍNICA', () => {
     expect(new Vector3().fromBufferAttribute(position, ring * (around + 1)).distanceTo(mid)).toBeGreaterThan(1)
     expect(new Vector3().fromBufferAttribute(position, 0).distanceTo(head.position)).toBeLessThan(6)
   })
+  it('cada gran visita tiene su cuerpo, sin NaN, y lleva su ambiente al filtro de pantalla y al sonido', () => {
+    const { world, stage, state } = make()
+    const MESH = { hongo: ['hombre-hongo'], venado: ['venado', 'aguila'], ajolote: ['ajolote', 'ajolote-cabeza'], sirena: ['sirena'] }
+    const shown = (name) => { const m = named(stage.scene, name); return m.visible && (m.isInstancedMesh ? at(m, 0).determinant() > 0.05 : true) }
+    const { uWeight, uVivid, uVolt } = stage.passes[0].uniforms
+    const eco = ecoFor()
+    for (const form of Object.keys(MESH)) {
+      Object.assign(state.visit, { active: false, wait: 90 })
+      state.own.queue = []
+      state.own.grands.left = [form]
+      Object.assign(state.grand, { active: false, wait: 0 })
+      for (let i = 0; i < 360; i++) world.update(swarm, 0.05, eco)
+      for (const [other, list] of Object.entries(MESH)) for (const name of list) expect(shown(name), `${name} durante ${form}`).toBe(other === form)
+      for (const name of MESH[form]) for (const a of Object.values(named(stage.scene, name).geometry.attributes)) expect(a.array.every(Number.isFinite), name).toBe(true)
+      expect(uVivid.value).toBeCloseTo(CONFIG.grand.forms[form].vivid, 2)
+      expect(uVolt.value).toBeCloseTo(CONFIG.grand.forms[form].volt, 2)
+      expect(eco.volt).toBe(uVolt.value)
+      expect(eco.weight).toBe(uWeight.value)
+      expect(eco.rough).toBe(0) // la aspereza de parlante es solo de la boa
+      expect(eco.weight > 0.5).toBe(form === 'hongo' || form === 'venado')
+    }
+  }, 40000)
   it('las bendiciones se dibujan: mariposas de oro o flores, y la sala entera cuando toca', () => {
     const { world, stage, state } = make()
     run(world, 1)

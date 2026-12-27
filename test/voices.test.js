@@ -11,6 +11,7 @@ const built = vi.hoisted(() => [])
 // Los cables: de cada nodo, a cuáles está conectado ahora.
 const wires = vi.hoisted(() => new Map())
 const clock = vi.hoisted(() => ({ t: 0 }))
+const ramps = vi.hoisted(() => [])
 vi.mock('tone', () => {
   const node = (kind, opts) => {
     const self = new Proxy(function () {}, {
@@ -18,6 +19,7 @@ vi.mock('tone', () => {
       if (key === 'then') return undefined
       if (key === 'connect') return (to) => { wires.set(self, (wires.get(self) ?? new Set()).add(to)); return self }
       if (key === 'disconnect') return (to) => { if (to) wires.get(self)?.delete(to); else wires.delete(self); return self }
+      if (key === 'rampTo') return (v) => { ramps.push(v); return self }
       if (key === 'triggerAttackRelease') return (...args) => { played.push({ kind, opts, args }) }
       if (['start', 'toDestination'].includes(key)) return () => self
       return key in own ? own[key] : node('param')
@@ -31,9 +33,9 @@ vi.mock('tone', () => {
     'PolySynth', 'Panner', 'AmplitudeEnvelope', 'Synth', 'Oscillator', 'MembraneSynth', 'NoiseSynth',
     'Delay', 'WaveShaper']
   return {
-    ...Object.fromEntries(names.map((n) => [n, function (opts) {
+    ...Object.fromEntries(names.map((n) => [n, function (opts, ...more) {
       const made = node(n, opts)
-      built.push({ kind: n, opts, node: made })
+      built.push({ kind: n, opts, more, node: made })
       return made
     }])),
     dbToGain: () => 1, now: () => clock.t, start: async () => {},
@@ -299,16 +301,52 @@ describe('el sonido cuando pasa la gran boa', () => {
     vi.advanceTimersByTime(3000)
     expect(bent()).toBe(0)
   })
-  it('con peso el ícaro se canta más grave', async () => {
+  it('la carga eléctrica no existe hasta la primera vez, suena mientras dura y después se desconecta', async () => {
+    vi.useFakeTimers()
+    built.length = 0; wires.clear(); clock.t = 0
+    const audio = await createAudio(CONFIG), out = built.find((b) => b.kind === 'Limiter').node
+    const reaches = (n, seen = new Set()) => n === out || (!seen.has(n) && !!seen.add(n) && [...(wires.get(n) ?? [])].some((to) => reaches(to, seen)))
+    const before = built.length
+    audio.charge(0); audio.charge(undefined)
+    expect(built.length).toBe(before)
+    audio.charge(1)
+    const fresh = built.slice(before).filter((b) => b.kind === 'Noise')
+    expect(fresh.length).toBeGreaterThan(0)
+    expect(fresh.every((b) => reaches(b.node))).toBe(true)
+    // Limpia: nada que raspe ni sature.
+    expect(built.slice(before).filter((b) => b.kind === 'WaveShaper')).toHaveLength(0)
+    expect(JSON.stringify(built.slice(before).map((b) => [b.opts, ...b.more]))).not.toMatch(/sawtooth|square|white/)
+    audio.charge(0)
+    vi.advanceTimersByTime(3000)
+    expect(fresh.some((b) => reaches(b.node))).toBe(false)
+  })
+  it('en el umbral todo baja casi hasta el silencio, y al volver sube', async () => {
     vi.useFakeTimers()
     built.length = 0; wires.clear(); clock.t = 0
     const audio = await createAudio(CONFIG)
-    const lowest = (weight) => {
-      played.length = 0
+    ramps.length = 0
+    audio.hush(0); audio.hush(undefined)
+    expect(ramps).toEqual([])
+    audio.hush(1)
+    expect(ramps).toHaveLength(1)
+    expect(ramps[0]).toBeGreaterThan(0)
+    expect(ramps[0]).toBeLessThan(0.3)
+    audio.hush(0)
+    expect(ramps[1]).toBe(1)
+  })
+  it('con peso el ícaro se canta más grave', async () => {
+    vi.useFakeTimers()
+    // El mismo canto las dos veces: solo cambia el peso.
+    const lowest = async (weight) => {
+      let s = 7
+      const dice = vi.spyOn(Math, 'random').mockImplementation(() => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 })
+      built.length = 0; wires.clear(); clock.t = 0; played.length = 0
+      const audio = await createAudio(CONFIG)
       for (let i = 0; i < 2400; i++) { clock.t += 1 / 60; audio.trance(0.8, weight); vi.advanceTimersByTime(1000 / 60) }
+      dice.mockRestore()
       return Math.min(...played.filter((p) => p.kind === 'Synth').map((p) => p.args[0]))
     }
-    expect(lowest(1)).toBeLessThan(lowest(0) * 0.9)
+    expect(await lowest(1)).toBeLessThan(await lowest(0) * 0.9)
   })
   it('sin peso nada cambia; con peso se apaga lo claro y todo se vuelve grave y turbio', () => {
     expect(warp(0)).toMatchObject({ dry: 1, wet: 0, detune: 0, stretch: 1 })

@@ -125,39 +125,6 @@ export function littleDoctorGeometry() {
   return mergeGeometries([part(mergeGeometries(gold), 2), part(mergeGeometries(leaves), 4)])
 }
 
-/** Carruaje solar: un cuenco con dosel, dos serpientes de proa y su conductor. Las ruedas van aparte. */
-export const WHEEL = { r: 2.1, at: [[2.9, 2.6], [2.9, -2.6], [-2.9, 2.6], [-2.9, -2.6]] }
-export function carriageGeometry() {
-  const list = [
-    new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(4.8, 1.9, 2.1).translate(0, 4.3, 0),
-    new THREE.TorusGeometry(1, 0.05, 8, 56).rotateX(Math.PI / 2).scale(4.8, 5, 2.1).translate(0, 4.3, 0),
-    lathe([[0.05, 12.2], [0.3, 11.6], [0.5, 11.2], [2.0, 10.6], [3.0, 9.7], [3.3, 9.2], [3.0, 9.25], [0.05, 9.9]], 36),
-    new THREE.TorusGeometry(2.5, 0.16, 8, 56).rotateY(Math.PI / 2).translate(-4.4, 8.2, 0),
-    ...mirror((s) => [
-      ...limb([1.9, 4.2, s * 1.6], [1.9, 9.4, s * 1.9], 0.13), ...limb([-1.9, 4.2, s * 1.6], [-1.9, 9.4, s * 1.9], 0.13),
-      ...limb([2.9, 2.1, 0], [2.9, 2.1, s * 2.6], 0.2), ...limb([-2.9, 2.1, 0], [-2.9, 2.1, s * 2.6], 0.2),
-      tube([[3.8, 3.4, s * 0.7], [5.8, 2.9, s * 1.1], [7.2, 4.4, s * 1.2], [6.6, 6.3, s * 1.1], [7.6, 7.6, s * 1.0], [8.7, 7.2, s * 0.95]], 0.36, 48, 10),
-      dot([8.9, 7.15, s * 0.95], 0.62, [1.5, 0.8, 0.9]),
-      blade([8.4, 7.6, s * 0.95], [7.2, 9.0, s * 1.3], 0.35), blade([8.2, 7.5, s * 0.95], [6.8, 8.1, s * 1.8], 0.3),
-    ]),
-  ]
-  for (let k = 0; k < 16; k++) {
-    const a = (k / 16) * Math.PI * 2, long = k % 2 ? 1.1 : 1.9
-    list.push(new THREE.ConeGeometry(0.22, long, 8).translate(0, 2.6 + long / 2, 0).rotateX(a).translate(-4.4, 8.2, 0))
-  }
-  const driver = goldenGeometry().scale(0.56, 0.56, 0.56).translate(0.2, 3.4, 0)
-  return mergeGeometries([part(mergeGeometries(list), 2), driver])
-}
-export function wheelGeometry() {
-  const { r } = WHEEL
-  const list = [new THREE.TorusGeometry(r, 0.2, 10, 48), new THREE.TorusGeometry(r * 0.62, 0.09, 8, 40), dot([0, 0, 0], 0.5, [1, 1, 0.8])]
-  for (let k = 0; k < 12; k++) {
-    const a = (k / 12) * Math.PI * 2
-    list.push(new THREE.CylinderGeometry(0.07, 0.13, r, 6).translate(0, r / 2, 0).rotateZ(a))
-  }
-  return part(mergeGeometries(list), 2)
-}
-
 /** Fénix: envergadura de casi veinte unidades y una cola de plumas con ojos. */
 export function phoenixGeometry() {
   const body = [
@@ -275,25 +242,43 @@ export function lianaGeometry({ height, radius, turns, thick, leaves, along }) {
   return part(mergeGeometries(list), 4)
 }
 
-/** El paciente, acostado a lo largo de x y con los brazos sueltos. */
+/** El paciente, sentado en loto con las manos en el regazo; el origen es el pecho, el frente +x. */
 export function patientGeometry() {
-  return mergeGeometries([
-    new THREE.SphereGeometry(0.62, 22, 16).scale(1.2, 1, 0.9).translate(3.7, 0.1, 0),
-    ...limb([2.9, 0, 0], [3.3, 0.05, 0], 0.28),
-    ...limb([2.3, 0, 0], [0.2, -0.05, 0], 0.72, 0.58),
-    ...[-1, 1].flatMap((s) => [
-      ...limb([2.4, 0, s * 0.75], [1.0, -0.5, s * 1.35], 0.27, 0.22), ...limb([1.0, -0.5, s * 1.35], [-0.2, -1.05, s * 1.45], 0.22, 0.15),
-      ...limb([0.1, -0.05, s * 0.36], [-2.0, 0.05, s * 0.5], 0.4, 0.29), ...limb([-2.0, 0.05, s * 0.5], [-4.1, -0.35, s * 0.55], 0.29, 0.17),
-    ]),
-  ])
+  const list = [
+    new THREE.SphereGeometry(0.62, 26, 20).scale(0.95, 1.18, 0.88).translate(0.1, 2.01, 0),
+    ...limb([0, 0.9, 0], [0.05, 1.4, 0], 0.27),
+    ...limb([-0.06, -1.35, 0], [0, 0.5, 0], 0.82, 0.70),
+    ...limb([0, 0.68, -0.72], [0, 0.68, 0.72], 0.36),
+  ]
+  for (const s of [-1, 1]) {
+    list.push(
+      ...limb([0, 0.66, s * 0.86], [0.15, -0.5, s * 1.28], 0.29, 0.23), ...limb([0.15, -0.5, s * 1.28], [1.05, -1.3, s * 0.2], 0.23, 0.17),
+      ...limb([0, -1.6, s * 0.45], [1.3, -2.2, s * 1.75], 0.56, 0.38), ...limb([1.3, -2.2, s * 1.75], [1.55, -2.25 + (s > 0 ? 0.3 : 0), -s * 0.75], 0.36, 0.22),
+    )
+  }
+  return mergeGeometries(list).scale(1.35, 1.35, 1.35)
 }
 
-export function bedGeometry(y) {
+/** Donde se sienta: una tarima redonda, el zabuton (la colchoneta). `y` es la altura del pecho. */
+export function daisGeometry(y) {
+  const mat = y - 3.45
   return mergeGeometries([
-    part(new THREE.BoxGeometry(9.6, 0.5, 3.4).translate(0, y, 0), 0),
-    part(new THREE.CylinderGeometry(0.55, 1.6, y, 24).translate(0, y / 2, 0), 1),
-    ...[-1, 1].map((s) => part(new THREE.TorusGeometry(1.5, 0.16, 8, 36, Math.PI).rotateY(Math.PI / 2).translate(s * 4.8, y, 0), 1)),
+    part(lathe([[0, mat - 0.45], [4.3, mat - 0.45], [4.6, mat - 0.65], [4.6, 0]], 64), 0),
+    part(new THREE.TorusGeometry(4.55, 0.14, 8, 72).rotateX(Math.PI / 2).translate(0, mat - 0.5, 0), 1),
+    part(new THREE.SphereGeometry(1, 40, 16).scale(3.6, 0.42, 3.6).translate(0, mat - 0.25, 0), 0),
   ])
+}
+/** El zafu: cojín redondo de meditar, con sus pliegues en el borde. */
+export function zafuGeometry(y) {
+  const top = y - 2.85, low = y - 3.6, mid = (top + low) / 2, h = (top - low) / 2
+  const points = Array.from({ length: 25 }, (_, i) => { const a = -Math.PI / 2 + (i / 24) * Math.PI; return [Math.max(0.01, 1.25 + 0.55 * Math.cos(a)) * (i % 24 ? 1 : 0.01), mid + h * Math.sin(a)] })
+  const geo = lathe(points, 96), { position } = geo.attributes
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i), k = 1 + 0.025 * Math.cos(Math.atan2(z, x) * 24)
+    position.setX(i, x * k); position.setZ(i, z * k)
+  }
+  geo.computeVertexNormals()
+  return part(geo, 2)
 }
 
 /** Bóveda y muro en un solo perfil; `uv.y` va de 0 en el piso a 1 en la clave. */

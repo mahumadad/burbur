@@ -6,15 +6,17 @@ import { lensNDC } from '../render/lens.js'
 import { createDraw, createPointCloud } from '../render/engine/points.js'
 import { createCages } from '../render/engine/cages.js'
 import { createClinic, stepClinic, scareClinic, slotPosition, serpentAt, floorOf, doorAngle } from '../sim/clinicField.js'
-import { smooth, spineAt } from '../sim/clinicSpirits.js'
+import { grandAt, hushAt, smooth, spineAt } from '../sim/clinicSpirits.js'
 import { CONFIG as P, slotClass } from './clinic/definition.js'
 import * as G from './clinic/geometry.js'
 import * as S from './clinic/shaders.js'
+import * as C from './clinic/chariot.js'
+import { createGrandVisits } from './clinic/grandVisits.js'
 import { createGreatBoa } from './clinic/greatBoa.js'
 import { APPARITION_POINTS, createApparitions } from './clinic/apparitions.js'
 
 // MUNDO CLÍNICA — una sala redonda que respira, vista desde adentro. Al centro, un
-// paciente flota bajo una lámpara que es una flor con un ojo; alrededor, doctores
+// paciente medita bajo una lámpara que es una flor con un ojo; alrededor, doctores
 // tótem, ojos y serpientes de cuentas. Cada tanto pasan seres dorados. Quién viene
 // y cuándo lo decide sim/clinicField.js; este archivo solo lo dibuja. Espíritus,
 // ángeles, humos y flores se dibujan en clinic/apparitions.js.
@@ -32,7 +34,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
 
   const foldPass = new ShaderPass(new THREE.ShaderMaterial({
     ...S.FOLD_SHADER,
-    uniforms: { tDiffuse: { value: null }, uFold: { value: 0 }, uSun: { value: 0 }, uAspect: { value: 1 }, uT: { value: 0 }, uWeight: { value: 0 } },
+    uniforms: { tDiffuse: { value: null }, uFold: { value: 0 }, uSun: { value: 0 }, uAspect: { value: 1 }, uT: { value: 0 }, uWeight: { value: 0 }, uVivid: { value: 0 }, uVolt: { value: 0 } },
   }))
   const foldU = foldPass.uniforms
   const stage = createStage(container, {
@@ -49,7 +51,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
   // ─── Materiales ───────────────────────────────────────────────────────────
   const shared = {
     uT: { value: 0 }, uHue: { value: 0 }, uWarp: { value: 0.3 }, uGain: { value: 1 }, uMurk: { value: 1 }, uClock: { value: 0 },
-    uSpell: { value: new THREE.Vector4() }, uAura: { value: new THREE.Vector4() },
+    uSpell: { value: new THREE.Vector4() }, uAura: { value: new THREE.Vector4() }, uCrown: { value: new THREE.Vector4() },
     uGold: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
   }
   const lampAt = new THREE.Vector3(0, lamp.y, 0)
@@ -127,14 +129,15 @@ export function createClinicScene(container, cfg, agentNames = []) {
     pose(ropes, i, Math.cos(a) * r, -3, Math.sin(a) * r, a, (q() - 0.5) * 0.24)
   }
 
-  // ─── Lámpara, haz, camilla y paciente ─────────────────────────────────────
+  // ─── Lámpara, haz, cojín y paciente ───────────────────────────────────────
   const lampU = { uBeat: { value: 0 } }, liftU = { uLift: { value: 0 } }
   const flower = add('lampara', new THREE.PlaneGeometry(lamp.size * 2, lamp.size * 2),
     shader(lampU, S.QUAD_VERT, S.LAMP_FRAG, { transparent: true, side: THREE.DoubleSide }))
   flower.position.copy(lampAt)
   const beam = add('haz', new THREE.CylinderGeometry(2.2, 5.2, 1, 48, 1, true), shader(liftU, S.QUAD_VERT, S.BEAM_FRAG, glow))
   beam.renderOrder = 3
-  add('camilla', G.bedGeometry(P.patient.bed), ornate([10, 3]))
+  add('tarima', G.daisGeometry(P.patient.low), ornate([10, 3]))
+  add('zafu', G.zafuGeometry(P.patient.low), ornate([1, 1]))
   const patient = add('paciente', G.patientGeometry(),
     shader({ ...liftU, uSwell: { value: 0 } }, S.ORNATE_VERT, S.PATIENT_FRAG))
 
@@ -143,8 +146,11 @@ export function createClinicScene(container, cfg, agentNames = []) {
   const golden = many('dorados', G.goldenGeometry(), ornate([1, 1], 0.015), state.golden.length)
   // Las otras figuras en que se presentan. Van de a una: solo usan el primer lugar.
   const little = many('doctorcitos', G.littleDoctorGeometry(), ornate([1, 1], 0.02), state.golden.length)
-  const carriage = many('carruajes', G.carriageGeometry(), ornate([1, 1]), 1)
-  const wheels = many('ruedas', G.wheelGeometry(), ornate([1, 1]), G.WHEEL.at.length)
+  const carriage = many('carruajes', C.carriageGeometry(), ornate([1, 1]), 1)
+  const wheels = many('ruedas', C.wheelGeometry(), ornate([1, 1]), C.WHEEL.at.length)
+  const trot = ornate([1, 1])
+  trot.defines = { STRIDE: 1 }
+  const horses = many('caballos', C.horsesGeometry(), trot, 1)
   const phoenix = many('fenix', G.phoenixGeometry(), flier([2.6, 0.42, 0.7]), 1)
   const bee = many('abejas-doradas', G.goldenBeeGeometry(), flier([26, 0.30, 1.6]), 1)
   const bird = many('pajarito', G.birdGeometry(), flier([17, 0.75, 0.2]), 1)
@@ -153,7 +159,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
   const BODY = {
     altos: { mesh: golden, mid: 6.2, cage: [5.6, 8.6, 4.4] },
     doctorcitos: { mesh: little, mid: 2.6, cage: [2.6, 3.9, 2.6] },
-    carruaje: { mesh: carriage, mid: 6, cage: [6.2, 8.8, 10] },
+    carruaje: { mesh: carriage, mid: 8, cage: [8.5, 11.5, 11] },
     fenix: { mesh: phoenix, mid: 0.6, cage: [2.6, 3.0, 5.2] },
     abeja: { mesh: bee, mid: 0, cage: [4.0, 4.6, 7.6] },
   }
@@ -203,10 +209,12 @@ export function createClinicScene(container, cfg, agentNames = []) {
   }
 
   const drawApparitions = createApparitions({
-    state, shared, many, perInstance, pose, ornate, flier, shader, glow, point, camera, from: P.glyphs + state.golden.length * SPARKS,
+    state, shared, add, many, perInstance, pose, ornate, flier, shader, glow, point, camera, from: P.glyphs + state.golden.length * SPARKS,
   })
 
   const drawGreatBoa = createGreatBoa({ state, shared, add, many, perInstance, shader, glow, camera })
+
+  const drawGrand = createGrandVisits({ state, shared, add, many, perInstance, pose, ornate, flier, shader, glow, camera })
 
   stage.setResizeHook((m) => {
     draw.uniforms.uProj.value = m.proj
@@ -224,9 +232,10 @@ export function createClinicScene(container, cfg, agentNames = []) {
   const look = { flow: 0.6, warp: 0.3, hue: 0 }
   let trance = 0.2, flow = 0, drop = 0, clock = 0, glyphK = 0
   const focus = new THREE.Vector3(), dir = new THREE.Vector3(), aim = new THREE.Vector3(), _p = {}
-  let nEye = 0
+  let nEye = 0, lids = 0
   /** Un ojo que mira al foco de la sala y, cuando toca, a quien está mirando. */
   function eye(x, y, z, size, hue, flash = 0, open = 0.78) {
+    open *= 1 - lids // en el umbral hasta los ojos de los muros se cierran
     dir.subVectors(focus, aim.set(x, y, z)).normalize()
     aim.subVectors(camera.position, aim).normalize()
     dir.lerp(aim, state.gaze).normalize()
@@ -279,11 +288,12 @@ export function createClinicScene(container, cfg, agentNames = []) {
   function drawWheels() {
     const g = state.golden[0], on = g.visible && g.form === 'carruaje'
     const went = Math.hypot(g.x - wasX, g.z - wasZ)
-    if (went < 3) roll += went / G.WHEEL.r
+    if (went < 3) roll += went / C.WHEEL.r
     wasX = g.x; wasZ = g.z
     const c = Math.cos(g.heading), s = Math.sin(g.heading)
-    G.WHEEL.at.forEach(([f, side], i) => pose(wheels, i, g.x + c * f - s * side, g.y + G.WHEEL.r, g.z + s * f + c * side, g.heading, roll, on ? 1 : 0))
-    wheels.instanceMatrix.needsUpdate = true
+    C.WHEEL.at.forEach(([f, side], i) => pose(wheels, i, g.x + c * f - s * side, g.y + C.WHEEL.r, g.z + s * f + c * side, g.heading, roll, on ? 1 : 0))
+    pose(horses, 0, g.x, g.y, g.z, g.heading, 0, on ? 1 : 0)
+    wheels.instanceMatrix.needsUpdate = horses.instanceMatrix.needsUpdate = true
   }
 
   function drawPurge() {
@@ -313,7 +323,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
     state.serpents.forEach((s, i) => {
       const f = swarm.flash[s.index]
       for (let k = 0; k < beads; k++) {
-        serpentAt(P, s, state.t - k * P.serpent.gapSec, _p)
+        serpentAt(P, s, state.t - k * P.serpent.gapSec, _p, state.tide)
         const u = k / beads
         pose(serpents, i * beads + k, _p.x, _p.y, _p.z, k * 0.7, k * 0.4, (0.62 - 0.45 * u) * (1 + 0.14 * Math.sin(k * 0.9 - clock * 3) + f * 0.2))
       }
@@ -371,21 +381,29 @@ export function createClinicScene(container, cfg, agentNames = []) {
     eco.seasonLabel = floor.label
     // La música sigue a la sala: calma en la espera, plena con visita, purga o sol.
     const care = Math.max(...state.golden.map((g) => (g.visible ? 0.45 + 0.3 * g.tend : 0)))
-    const heat = Math.min(1, 0.2 + Math.max(care, state.purging ? 0.6 : 0, state.fold * 0.5, state.spell.k * 0.55, state.angel.active ? 0.5 : 0) + state.sun * 0.25)
-    trance += (heat - trance) * (1 - Math.exp(-0.6 * step))
+    const heat = Math.min(1, 0.2 + Math.max(care, state.purging ? 0.6 : 0, state.fold * 0.5, state.spell.k * 0.55, state.angel.active ? 0.5 : 0, state.grand.active ? 0.7 : 0) + state.sun * 0.25)
+    // La oleada empuja; en el umbral casi no queda música.
+    eco.heat = state.tide.heat
+    const hush = eco.hush = smooth(hushAt(P, state.tide, state.t))
+    const push = Math.min(1, heat + state.tide.heat * 0.2) * (1 - 0.95 * hush)
+    trance += (push - trance) * (1 - Math.exp(-0.6 * step))
     eco.trance = trance
-    const weight = eco.weight = smooth(state.great.weight)
+    eco.rough = smooth(state.great.weight)
+    const weight = eco.weight = Math.max(smooth(state.great.weight), state.mood.weight)
+    const vivid = state.mood.vivid, volt = eco.volt = state.mood.volt
 
     const target = P.weathers[eco.weather], ease = 1 - Math.exp(-0.5 * step)
     for (const key in look) look[key] += (target[key] - look[key]) * ease
-    flow += step * look.flow * floor.flow
+    flow += step * look.flow * floor.flow * (1 + 0.5 * state.tide.heat - 0.7 * hush)
     shared.uT.value = flow
     shared.uHue.value = look.hue + clock * 0.004
     shared.uWarp.value = look.warp + weight * 0.7 // hasta los muros ceden
-    shared.uGain.value += (0.55 + 0.42 * eco.gain - shared.uGain.value) * ease
+    shared.uGain.value += ((0.55 + 0.42 * eco.gain) * (1 - 0.5 * hush) - shared.uGain.value) * ease
     foldU.uFold.value = state.fold
     foldU.uSun.value = state.sun
     foldU.uWeight.value = weight
+    foldU.uVivid.value = vivid
+    foldU.uVolt.value = volt
     shared.uMurk.value = state.burden
     shared.uClock.value = clock % 1000
     foldU.uT.value = clock
@@ -393,10 +411,13 @@ export function createClinicScene(container, cfg, agentNames = []) {
     liftU.uLift.value = state.patient.lift
 
     nEye = 0
+    lids = hush
     cages.begin()
     // Todos miran al que llegó; si no hay nadie, al paciente.
-    const guest = state.golden.find((g) => g.visible), { spirit, great } = state
+    const guest = state.golden.find((g) => g.visible), { spirit, great, grand } = state
     if (great.active) spineAt(P, great, 0, aim)
+    else if (grand.active && grand.route) spineAt(P, grand, 0, aim)
+    else if (grand.active) { grandAt(P, grand, 0, _p); aim.set(_p.x, 12, _p.z) }
     else if (guest) aim.set(guest.x, guest.y + BODY[guest.form].mid, guest.z)
     else if (spirit.active) aim.set(spirit.x, spirit.y + 3, spirit.z)
     else aim.set(0, state.patient.y, 0)
@@ -407,9 +428,13 @@ export function createClinicScene(container, cfg, agentNames = []) {
     eye(dir.x * 0.6, lamp.y + dir.y * 0.6, dir.z * 0.6, 2.1 + 0.1 * Math.sin(clock * 1.14), 0.14, state.patient.lift * 0.5, 0.92)
     const { y } = state.patient
     patient.position.y = y
-    patient.rotation.set(Math.sin(clock * 0.4) * 0.08, Math.sin(clock * 0.11) * 0.35, Math.sin(clock * 0.31) * 0.05)
-    beam.scale.y = lamp.y - y
-    beam.position.y = (lamp.y + y) / 2
+    // Sentado apenas se mueve; cuando flota se mece un poco. Respira con la sala.
+    const loose = 0.25 + state.patient.lift, chest = 1 + 0.018 * Math.sin(state.breath * TAU)
+    patient.rotation.set(Math.sin(clock * 0.4) * 0.03 * loose, -P.patient.face + Math.sin(clock * 0.11) * 0.12 * loose, Math.sin(clock * 0.31) * 0.03 * loose)
+    patient.scale.set(chest, 1, chest)
+    const crown = y + P.patient.crown
+    beam.scale.y = lamp.y - crown
+    beam.position.y = (lamp.y + crown) / 2
     beam.rotation.y = clock * 0.05
 
     for (let i = 0; i < hall.doors; i++) {
@@ -425,6 +450,7 @@ export function createClinicScene(container, cfg, agentNames = []) {
     drawPurge()
     drawApparitions(clock, step)
     drawGreatBoa(clock)
+    drawGrand(clock)
     drawStaff(swarm)
     eyes.instanceMatrix.needsUpdate = gazeAt.needsUpdate = lookAt.needsUpdate = true
     cages.commit()

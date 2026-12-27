@@ -41,7 +41,8 @@ export async function createAudio(cfg) {
   //   MUNDO    = el clima: truenos, viento (cama de ruido) y lluvia.
   //   ACTIVIDAD = la vida: fauna (síntesis + samples), grillos, búho, latidos.
   // Todo se junta en `mesa`: de ahí sale limpio, o deformado cuando algo pesa (`weigh`).
-  const clean = new Tone.Gain(1).connect(limiter)
+  const calm = new Tone.Gain(1).connect(limiter) // lo que baja en los silencios (`hush`)
+  const clean = new Tone.Gain(1).connect(calm)
   const mesa = new Tone.Gain(1).connect(clean)
   const busDrone = new Tone.Gain(1).connect(mesa)
   const busWeather = new Tone.Gain(1).connect(mesa)
@@ -588,6 +589,42 @@ export async function createAudio(cfg) {
     for (const v of droneVoices) v.detune.rampTo(detune, 0.2)
   }
 
+  let quiet = 0
+  /** Silencio 0..1: la mezcla entera baja, pero nunca del todo. */
+  function hush(k) {
+    const next = Math.min(1, Math.max(0, k || 0))
+    if (next === quiet || (Math.abs(next - quiet) < 0.01 && next > 0 && next < 1)) return
+    quiet = next
+    calm.gain.rampTo(1 - 0.82 * quiet, 0.3)
+  }
+
+  // La corriente de las visitas eléctricas: cuencos que baten despacio y un soplo de aire.
+  // Todo senos y nada que sature. Se construye la primera vez y se desconecta al irse.
+  let current = null, volts = 0
+  function buildCharge() {
+    const tail = new Tone.Gain(0)
+    // Cada cuenco son dos voces casi iguales, que ondulan solas, y crece y mengua a su ritmo.
+    ;[[2, 0.30, 0.11], [3, 0.20, 0.07], [4.5, 0.10, 0.13]].forEach(([ratio, level, hz]) => {
+      const bowl = new Tone.Gain(0).connect(tail)
+      new Tone.LFO({ frequency: hz, min: level * 0.35, max: level }).start().connect(bowl.gain)
+      for (const off of [-0.6, 0.6]) new Tone.Oscillator(droneRoot * ratio + off, 'sine').start().connect(bowl)
+    })
+    const breath = new Tone.Gain(0).connect(tail)
+    new Tone.LFO({ frequency: 0.17, min: 0.05, max: 0.35 }).start().connect(breath.gain)
+    const air = new Tone.Filter(700, 'bandpass').connect(breath)
+    air.Q.value = 0.7
+    new Tone.Noise('pink').start().connect(air)
+    return { out: outlet(tail, limiter), tail }
+  }
+  function charge(v) {
+    const next = Math.min(1, Math.max(0, v || 0))
+    if (next === volts || (Math.abs(next - volts) < 0.01 && next > 0 && next < 1)) return
+    volts = next
+    current ??= buildCharge()
+    current.out.hold(volts > 0)
+    current.tail.gain.rampTo(0.16 * volts, 0.2)
+  }
+
   // Faders de las 3 capas (los sliders del HUD). El balance interno de cada
   // capa lo fijan droneGain/bedGain/flashGain; estos buses son el volumen grupal.
   function setDroneVol(db) { busDrone.gain.rampTo(Tone.dbToGain(db), 0.15) }      // FONDO
@@ -603,7 +640,7 @@ export async function createAudio(cfg) {
   return {
     triggerFlash, setWind, cricket, owl, accent, fauna, insect, thunder,
     setRain, drip, setDroneVol, setWeatherVol, setActivityVol, setMood, rattle,
-    spike, setThrob, setWeatherBed, trance: setTrance, weigh,
+    spike, setThrob, setWeatherBed, trance: setTrance, weigh, charge, hush,
     surge, bubble, stoneKnock,
   }
 }

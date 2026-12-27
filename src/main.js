@@ -181,11 +181,17 @@ async function start() {
     if (mouse) attract(swarm, CONFIG.fireflies, mouse.x, mouse.y, 0.6 * dt)
     const eco = ecosystem.update(dt) // eco.seasonT lo da el ecosistema (para HUD + follaje)
     lastEco = eco
+    // En los mundos que van por oleadas el panel sigue la tensión que lleva la escena.
+    const tidal = world.def.audio?.trance && eco.heat != null, still = tidal && eco.hush > 0.3
+    if (tidal) {
+      eco.tension = Math.min(1, eco.tension * 0.5 + eco.heat * 0.6) * (1 - eco.hush)
+      eco.activity *= 1 - 0.9 * eco.hush
+    }
     hud.update(eco)
     audio.setMood(eco.tension)
 
     // Motor de eventos: alimenta el log, la píldora y un acento de sonido.
-    const evs = events.update(dt, {
+    const evs = still ? [] : events.update(dt, { // en el umbral nadie habla
       time: performance.now() / 1000,
       phase: eco.phase, weather: eco.weather, activity: eco.activity,
       changedTime: eco.changedTime, changedWeather: eco.changedWeather,
@@ -245,7 +251,9 @@ async function start() {
     if (ax.owl !== false && env.owl) audio.owl()
     const predations = scene.update(swarm, dt, eco)
     audio.trance(ax.trance ? eco.trance : null, eco.weight) // la escena dice con cuánta fuerza
-    audio.weigh(ax.trance ? eco.weight : 0) // y cuánto pesa el ambiente
+    audio.weigh(ax.trance ? eco.rough : 0) // cuánto se tuerce la mezcla: solo con la boa
+    audio.hush(ax.trance ? eco.hush : 0) // y cuánto silencio pide el umbral
+    audio.charge(ax.trance ? eco.volt : 0) // y cuánta corriente trae
     // El bucket se recarga en el tiempo, no por evento: sostiene ~6/s incluso
     // en frames sin pulsos.
     pulseTokens = Math.min(PULSE_TOKENS_MAX, pulseTokens + PULSE_TOKENS_MAX * dt)

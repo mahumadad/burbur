@@ -8,9 +8,9 @@ import { blade, dot, lathe, limb, mirror, part, tube, winged } from './geometry.
 const X = [1, 0, 0]
 const cone = (r, long, sides = 10) => new THREE.ConeGeometry(r, long, sides)
 /** Cuerpo torneado a lo largo de x: `points` son [x, radio]. */
-const along = (points, around = 24) => lathe(points.map(([x, r]) => [r, x]), around).rotateZ(-Math.PI / 2)
+export const along = (points, around = 24) => lathe(points.map(([x, r]) => [r, x]), around).rotateZ(-Math.PI / 2)
 /** Un ojo que mira hacia `dir`: el polo de la esfera es la pupila. */
-function eye(at, r, dir) {
+export function eye(at, r, dir) {
   const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...dir).normalize())
   return part(new THREE.SphereGeometry(r, 16, 14).applyQuaternion(turn).translate(...at), 10)
 }

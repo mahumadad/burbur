@@ -7,17 +7,26 @@ export const CONFIG = {
   // La sala: `doors` puertas-túnel en el muro y una columna entre cada par.
   hall: { radius: 54, wall: 15, height: 46, doors: 8, columns: 33 },
   lamp: { y: 22, size: 9.5 },
-  patient: { bed: 3.2, low: 5.2, high: 9.5, breathSec: 5.5 },
+  // Medita sentado. `low` y `high` son la altura del pecho; `crown`, cuánto más arriba le
+  // queda la coronilla; `face`, hacia dónde mira.
+  patient: { low: 5.2, high: 9.5, breathSec: 5.5, crown: 3.7, face: 1.4 },
+  // Entre una visita y la siguiente la sala queda vacía `after` segundos (`sec` es el
+  // mínimo). En cada descanso de los dorados vienen dos: un espíritu y otra cosa.
+  calm: { sec: 28, after: [28, 38] },
+  // La sala va por oleadas. En cada una (`waveSec`) la tensión crece y las pausas se
+  // acortan hasta la parte `pace`; después todos cruzan los portales (`outSec`), él queda
+  // solo (`stillSec`) y vuelven (`backSec`).
+  tide: { waveSec: [170, 230], pace: 0.5, outSec: 15, stillSec: [38, 50], backSec: 15, y: 14 },
   // Los seres dorados: cada cuánto vienen, cuántos y qué hacen. Segundos reales.
   golden: {
-    firstAfter: 14, restSec: [28, 50], gapSec: 1.8,
+    firstAfter: 14, restSec: [28, 38], gapSec: 1.8,
     enterSec: 10, tendSec: 8, leaveSec: 12, bedside: 8, height: 11,
     // En qué figura se presentan. `fly` = altura en la puerta, sobre la sala y junto a
-    // la camilla; `size` escala; `light` cuánto alumbran.
+    // el cojín; `size` escala; `light` cuánto alumbran.
     forms: {
       altos: { group: [1, 3], bedside: 8, size: 1.08, light: 0.8 },
       doctorcitos: { group: [3, 4], bedside: 7.5, size: 0.74, light: 0.5 },
-      carruaje: { group: [1, 1], bedside: 12, size: 1, light: 1 },
+      carruaje: { group: [1, 1], bedside: 16, size: 1, light: 1 },
       fenix: { group: [1, 1], bedside: 13, size: 1, light: 1.2, fly: [9, 20, 9] },
       abeja: { group: [1, 1], bedside: 12, size: 1.2, light: 1, fly: [8, 6, 9.5] },
     },
@@ -27,9 +36,9 @@ export const CONFIG = {
   // A veces un ser dorado deja la sala como un sol. Sube y baja lento, nunca destella.
   sun: { riseSec: 4, holdSec: 5, fallSec: 9, chance: 0.25 },
   // Espíritus que entran en el paciente cuando no hay seres dorados. `y` = altura en la
-  // puerta y junto a la camilla; `size` escala.
+  // puerta y junto al cojín; `size` escala.
   spirits: {
-    chance: 0.75, after: [3, 6], comeSec: 9, circleSec: 5, enterSec: 2.4, bedside: 10,
+    comeSec: 9, circleSec: 5, enterSec: 2.4, bedside: 10,
     spell: { riseSec: 2.5, holdSec: 16, fallSec: 6 },
     forms: {
       pantera: { y: [0, 1.5], size: 1.6 }, bufeo: { y: [8, 12], size: 1.6 }, boa: { y: [7, 12], size: 1.5 },
@@ -38,12 +47,25 @@ export const CONFIG = {
   },
   // Ángeles bíblicos: cruzan por el fondo; los cuatro guardianes bajan a las esquinas.
   angels: {
-    chance: 0.7, after: [9, 13], sec: 22, ring: 19, emberSec: 3,
+    chance: 0.45, sec: 22, ring: 19, emberSec: 3,
     forms: { serafin: { y: 10.5 }, querubin: { y: 7.2 }, ofanim: { y: 11 }, guardianes: { y: 5, group: 4 } },
   },
-  // La gran boa negra. `rests` = en qué descanso pasa la primera vez, cuántos espera
-  // después como mínimo y como máximo. Con ella adentro el ambiente pesa.
-  great: { rests: [3, 3, 6], chance: 0.35, long: 72, girth: 2.1, speed: 7, ring: 20, low: 8, high: 33, easeSec: 6 },
+  // La luz que a veces le entra por la coronilla: baja, lo llena desde arriba y se va.
+  crown: { chance: 0.4, fallSec: 4, fillSec: 5, holdSec: 5, fadeSec: 5 },
+  // Las grandes visitas tienen un descanso para ellas solas y cambian el ambiente entero.
+  // `rests` = en qué descanso viene la primera, cuántos esperan después como mínimo y como
+  // máximo. `weight` cuánto pesa, `vivid` cuánto color trae, `volt` cuánta electricidad.
+  grand: {
+    rests: [2, 2, 4], chance: 0.4, enterSec: 15, staySec: 20, leaveSec: 14, ring: 21, side: 1.2, easeSec: 5,
+    forms: {
+      hongo: { weight: 0.75, vivid: 1, volt: 0.25, gives: 'colores' },
+      venado: { weight: 0.8, vivid: 0.9, volt: 1, fly: 15, gives: 'colores' }, // el venado y el águila
+      ajolote: { weight: 0.3, vivid: 0.45, volt: 0, long: 46, girth: 3.3, speed: 7.5, ring: 20, low: 9, high: 31 },
+      sirena: { weight: 0, vivid: 0.6, volt: 0, y: 14.4, gives: 'oro' },
+    },
+  },
+  // La gran boa negra, la primera de las grandes. Con ella adentro el ambiente pesa.
+  great: { long: 72, girth: 2.1, speed: 7, ring: 20, low: 8, high: 33, easeSec: 6 },
   // Lo que pasa cuando un ser dorado atiende, si no es una purga: `count` flores o mariposas.
   gifts: { sec: 13, count: 44, flySec: 5 },
   // La sala llena de flores: `climb` = qué parte trepa por las columnas.
@@ -65,7 +87,7 @@ export const CONFIG = {
   gaze: { firstAfter: 22, everySec: [34, 58], sec: 6 },
   glyphs: 260,
   // Segundos mínimos entre dos avisos del mismo tipo en el registro.
-  cadence: { arrive: 10, tend: 10, depart: 10, fold: 20, gaze: 25, rise: 20, purge: 15, clean: 15, sun: 20, spirit: 10, enter: 1, angel: 10, smoke: 12, gift: 10, bloom: 20, great: 60 },
+  cadence: { arrive: 10, tend: 10, depart: 10, fold: 20, gaze: 25, rise: 20, purge: 15, clean: 15, sun: 20, spirit: 10, enter: 1, angel: 10, smoke: 12, gift: 10, bloom: 20, great: 60, grand: 60, crown: 20, umbral: 30, ola: 30 },
   // `flow` velocidad del dibujo, `warp` cuánto ondula, `hue` giro de color,
   // `fold` cuánto se apura el próximo pliegue.
   weathers: {
@@ -83,7 +105,7 @@ export const CONFIG = {
     { label: 'azotea infinita', flow: 1.1 },
   ],
   stage: {
-    // La cámara está DENTRO de la sala, entre las columnas y la camilla.
+    // La cámara está DENTRO de la sala, entre las columnas y el cojín.
     camera: { orbR: 24, theta: Math.PI / 2 + 0.2, phi: 1.34, target: [0, 11, 0] },
     orbit: { minDist: 12, maxDist: 29, minPolar: 0.9, maxPolar: 1.75 },
     breathe: { baseY: 11, ampY: 0.7 },
@@ -117,7 +139,7 @@ const ACTIONS = {
     say('gira sobre sí con una reverencia', 'hace una reverencia'),
     say('receta dieta, silencio y tres espirales', 'receta dieta'),
     say('silba un ícaro muy bajito', 'silba un ícaro'),
-    say('sopla humo de tabaco sobre la camilla', 'sopla tabaco'),
+    say('sopla humo de tabaco sobre la coronilla del paciente', 'sopla tabaco'),
   ],
   eye: [
     say('recorre los pasillos sin parpadear', 'vigila'),
@@ -143,6 +165,7 @@ const ACTIONS = {
   'el paciente': [
     say('flota un poco más liviano que antes', 'flota'),
     say('respira hondo y la sala respira con él', 'respira hondo'),
+    say('deja pasar un pensamiento con forma de pez', 'deja pasar un pensamiento'),
   ],
 }
 
@@ -150,7 +173,7 @@ const AMBIENT = [
   say('Un zumbido sube por las columnas', 'zumbido'),
   say('Un azulejo se convierte en otro azulejo', 'cambia un azulejo'),
   say('Alguien ríe en un pasillo que ya no está', 'risa lejana'),
-  say('El piso late bajo la camilla', 'late el piso'),
+  say('El piso late bajo el cojín', 'late el piso'),
   say('Una liana saca una hoja nueva', 'brota una hoja'),
   say('Un atado de hojas marca el compás', 'suena la shacapa'),
   say('Un timbre suena en color violeta', 'timbre violeta'),
@@ -162,7 +185,7 @@ const line = (log, short) => ({ log, short })
 const COMES = {
   altos: (n) => `entra ${n}, alto y con seis brazos`,
   doctorcitos: () => 'entran los doctorcitos: gente pequeña, fuerte, coronada de hojas',
-  carruaje: (n) => `entra un carruaje dorado; lo conduce ${n}`,
+  carruaje: (n) => `entra un carruaje dorado: un templo con alas sobre ruedas llenas de ojos, tirado por siete caballos; lo conduce ${n}`,
   fenix: () => 'entra un fénix gigante y abre las alas bajo la bóveda',
   abeja: () => 'entra zumbando una abeja dorada, enorme y coronada',
 }
@@ -177,7 +200,7 @@ const SPIRITS = {
 const INTO = {
   pantera: 'La pantera salta y cae dentro del paciente', bufeo: 'El bufeo se zambulle en el pecho del paciente',
   boa: 'La boa se enrolla y se mete en el paciente', colibri: 'El colibrí entra por el corazón del paciente',
-  ayahuma: 'El ayahuma se acuesta dentro del paciente', flor: 'La flor se cierra dentro del paciente',
+  ayahuma: 'El ayahuma se sienta dentro del paciente, en la misma postura', flor: 'La flor se cierra dentro del paciente',
   flores: 'Las flores echan raíz dentro del paciente',
   brasa: 'El serafín deja una brasa en la boca del paciente',
 }
@@ -191,6 +214,12 @@ const ANGELS = {
   querubin: 'Pasa un querubín con cuatro caras: hombre, león, toro y águila',
   ofanim: 'Pasan las ruedas: una dentro de otra, con los aros llenos de ojos',
   guardianes: 'Bajan cuatro ángeles con espada, uno a cada esquina de la sala',
+}
+const GRAND = {
+  hongo: 'Crece desde el suelo el hombre hongo con cabeza de abeja: le brotan hongos por los brazos y las astas son relámpagos',
+  venado: 'Entran juntos un venado azul con astas de rayo y un águila enorme; el aire se carga y todo zumba de color',
+  ajolote: 'Entra nadando por el aire un ajolote gigante de oro, con branquias como plumas y ojos azules',
+  sirena: 'Entra nadando la sirena del ayahuma: el pelo son ramas en flor, y la cara no se le alcanza a ver',
 }
 const SMOKES = {
   tabaco: 'Pasa un humo de tabaco azul, lento, que limpia lo que toca',
@@ -222,12 +251,16 @@ export const LEXICON = {
     sun: () => line('Se vuelve un sol: por un rato todo es dorado y casi no se ve nada.', 'todo dorado'),
     spirit: (ctx, ev) => line(`Se abre una puerta y ${SPIRITS[ev.target] ?? 'entra un espíritu'}.`, 'llega un espíritu'),
     enter: (ctx, ev) => line(`${INTO[ev.target] ?? 'Algo entra en el paciente'}; ${ev.mode === 'colores' ? 'le corren todos los colores' : 'queda de oro'}.`, 'entra en el paciente'),
-    gift: (ctx, ev) => line(`${GIFTS[ev.target] ?? 'Algo bueno pasa en la camilla'}.`, 'una bendición'),
+    gift: (ctx, ev) => line(`${GIFTS[ev.target] ?? 'Algo bueno pasa sobre el cojín'}.`, 'una bendición'),
     great: () => line('Se espesa el aire y los cantos se hunden: entra la gran boa negra, y va a recorrer hasta el cielo.', 'la gran boa negra'),
-    bloom: () => line('La sala entera se llena de flores, desde la camilla hasta las columnas.', 'todo florece'),
+    grand: (ctx, ev) => line(`${GRAND[ev.target] ?? 'Entra alguien enorme'}.`, 'una gran visita'),
+    bloom: () => line('La sala entera se llena de flores, desde el cojín hasta las columnas.', 'todo florece'),
+    umbral: () => line('Todos cruzan los portales y se quedan del otro lado. Él sigue sentado, solo, en silencio.', 'umbral'),
+    ola: () => line('Los portales se encienden: vuelven todos, de a poco.', 'viene otra oleada'),
+    crown: () => line('En lo hondo de la meditación baja una luz y le entra por la coronilla.', 'entra la luz'),
     angel: (ctx, ev) => line(`${ANGELS[ev.target] ?? 'Pasa un ángel'}.`, 'pasa un ángel'),
     smoke: (ctx, ev) => line(`${SMOKES[ev.target] ?? 'Pasa un humo'}.`, 'pasa un humo'),
-    rise: () => line('El paciente se despega de la camilla y sube hacia la lámpara.', 'sube el paciente'),
+    rise: () => line('El paciente se despega del cojín y sube sentado hacia la lámpara.', 'sube el paciente'),
   },
 }
 

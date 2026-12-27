@@ -8,7 +8,7 @@ import * as B from './spirits.js'
 // humos y flores. Quién, cuándo y dónde lo decide sim/clinicSpirits.js.
 
 const TRAIL = 54 // chispas de cada uno
-export const APPARITION_POINTS = TRAIL * 3
+export const APPARITION_POINTS = TRAIL * 4
 
 const SMOKE_TINT = {
   tabaco: [[0.26, 0.34, 0.72], [0.80, 0.90, 1.0]],
@@ -17,7 +17,7 @@ const SMOKE_TINT = {
 }
 
 /** `kit` trae lo que la escena ya sabe hacer: mallas, materiales, puntos y poses. */
-export function createApparitions({ state, shared, many, perInstance, pose, ornate, flier, shader, glow, point, camera, from }) {
+export function createApparitions({ state, shared, add, many, perInstance, pose, ornate, flier, shader, glow, point, camera, from }) {
   const steady = (mesh) => { perInstance(mesh, 'aSpread', 1).array.fill(1); return mesh }
   const moving = (mat, define, uniforms = {}) => {
     mat.defines = { [define]: 1 }
@@ -63,6 +63,11 @@ export function createApparitions({ state, shared, many, perInstance, pose, orna
   const smokes = many('humos', new THREE.PlaneGeometry(2, 2), shader(tint, S.QUAD_VERT, S.SMOKE_FRAG, { transparent: true, depthWrite: false, side: THREE.DoubleSide }), smoke.puffs)
   const smokeK = perInstance(smokes, 'aK', 1)
   smokes.renderOrder = 6
+
+  // La luz que entra por la coronilla: un rayo, un loto que se abre y chispas que bajan.
+  const ray = add('luz-coronilla', new THREE.CylinderGeometry(1.5, 0.22, 1, 40, 1, true), shader({}, S.QUAD_VERT, S.CROWN_FRAG, glow))
+  const lotus = add('loto-coronilla', new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), shader({}, S.QUAD_VERT, S.LOTUS_FRAG, glow))
+  ray.renderOrder = lotus.renderOrder = 5
 
   const dummy = new THREE.Object3D(), lay = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3()
   /** Un plano que siempre mira a la cámara. */
@@ -170,10 +175,27 @@ export function createApparitions({ state, shared, many, perInstance, pose, orna
     smokes.instanceMatrix.needsUpdate = smokeK.needsUpdate = true
   }
 
+  function drawCrown(clock) {
+    const { crown: c, patient } = state, top = patient.y + P.patient.crown, high = P.lamp.y - top
+    ray.visible = lotus.visible = c.active
+    // Llena desde la coronilla hasta las rodillas.
+    shared.uCrown.value.set(c.k, top + 0.6 - c.fill * 8.4, 0.25 + 0.75 * c.fill, 0)
+    ray.scale.y = Math.max(0.01, high * c.down)
+    ray.position.y = P.lamp.y - (high * c.down) / 2
+    lotus.position.y = top + 0.15
+    lotus.scale.setScalar(Math.max(0.01, c.fill))
+    for (let j = 0; j < TRAIL; j++) {
+      const u = (j / TRAIL + clock * 0.22 * (1 + (j % 3) * 0.25)) % 1, a = j * 2.4 + u * 5, r = 0.25 + 2.6 * (1 - u) ** 2
+      const on = c.k * Math.sin(u * Math.PI) * (u < c.down ? 1 : 0)
+      point(from + 3 * TRAIL + j, Math.cos(a) * r, P.lamp.y - high * u, Math.sin(a) * r, pale(), on, on > 0.01 ? 0.10 + 0.08 * (j % 3) : 0)
+    }
+    return { k: c.k * c.fill * 0.7, x: 0, y: top, z: 0 }
+  }
+
   let gold = 1
   return function draw(clock, step) {
-    const s = drawSpirit(clock), a = drawAngel(clock)
-    const top = a.k > s.k ? a : s
+    const s = drawSpirit(clock), a = drawAngel(clock), c = drawCrown(clock)
+    const top = [a, c].reduce((best, one) => (one.k > best.k ? one : best), s)
     shared.uAura.value.set(top.x ?? 0, top.y ?? 0, top.z ?? 0, top.k)
     drawGifts()
     drawSmoke()
@@ -183,7 +205,9 @@ export function createApparitions({ state, shared, many, perInstance, pose, orna
     gold = spell.k > 0 ? gold + (want - gold) * (1 - Math.exp(-1.5 * step)) : want
     const k = spell.k * spell.k * (3 - 2 * spell.k)
     shared.uSpell.value.set(k, gold, patient.y, 0)
-    halo(5, 0, patient.y, 0, k * 0.5, 0.95)
+    // Un solo resplandor para el cuerpo: el del espíritu o el de la luz.
+    const shine = state.crown.k * state.crown.fill * 0.55
+    halo(5, 0, patient.y + (shine > k * 0.5 ? 2 : 0), 0, Math.max(k * 0.5, shine), 0.95)
     trail(2, 0, patient.y + 1.5, 0, k, gold > 0.5 ? pale : many5, clock, 4.5, 9)
     halos.instanceMatrix.needsUpdate = haloK.needsUpdate = true
   }

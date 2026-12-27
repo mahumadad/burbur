@@ -35,7 +35,7 @@ generated from math at runtime.
 | 🦩 | **Salar** (salar) | An Atacama salt flat: flamingos marching in step, vicuñas, a hunting fox, geysers |
 | 🐝 | **Colmena** (hive) | A comb seen face-on: the queen laying, larvae growing cell by cell, waggle dances that point at the flowers, wasp raids that cost lives |
 | 🌿 | **Musgo** (moss) | A Valdivian rainforest at millimetre scale: moss that browns and reopens with each drop, tardigrades drying into tuns, fern sporangia firing like catapults |
-| 👁️ | **Clínica** (clinic) | A visionary clinic after Amazonian *vegetalismo*: golden healers, chariots, phoenixes and bees pass through, spirits step into the patient, biblical angels cross the hall, flowers or dark things come out, a great black boa climbs the vault and bends light and sound, and an ícaro is sung in the dark |
+| 👁️ | **Clínica** (clinic) | A visionary clinic after Amazonian *vegetalismo*: golden healers, chariots, phoenixes and bees pass through, spirits step one at a time into a patient who sits in meditation, light sometimes pours in through the crown of the head, biblical angels cross the hall, flowers or dark things come out, giant visitors cross the hall and change its whole mood (a black boa that bends light and sound, a mushroom man with the head of a bee, a deer and an eagle charged with color, a golden axolotl, a mermaid with cannonball-tree flowers in her hair), everything comes in waves until they all step back through the portals and leave the patient alone in silence, and an ícaro is sung in the dark |
 
 Each world runs the **same clock** but reads it differently: in the forest the
 clock is the hour of the day; in the cell it is the cell cycle; in the neuron it
@@ -97,7 +97,7 @@ Tone) so it can be unit-tested. The interesting ones:
 - **The mushrooms of Micelio**: troops sprout from living hyphae or bare soil, open,
   shed spores and wither, faster when it is wet (`flush.js`).
 - **The clinic**: golden visitors who purge, bless or plant flowers, and a sun that
-  floods the room (`clinicField.js`); spirits that step into the patient, biblical
+  floods the room (`clinicField.js`); spirits that step into the patient, crown light, biblical
   angels, drifting smoke and rooms full of blossom (`clinicSpirits.js`); its music is
   composed phrase by phrase (`audio/icaro.js`).
 - **Trees**: seasonal **phenology** (`phenology.js`, `treeLife.js`) — buds, leaf

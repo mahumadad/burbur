@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { createClinic, stepClinic, doorAngle } from '../src/sim/clinicField.js'
-import { angelAt, angelCount, flowerAt, giftAt, smokeAt, spineAt } from '../src/sim/clinicSpirits.js'
+import { createClinic, stepClinic, scareClinic, doorAngle } from '../src/sim/clinicField.js'
+import { angelAt, angelCount, flowerAt, grandAt, giftAt, hushAt, smokeAt, spineAt } from '../src/sim/clinicSpirits.js'
 import { CONFIG, slotClass } from '../src/worlds/clinic/definition.js'
 
 function seeded(seed) {
@@ -27,18 +27,18 @@ const toColumn = (p) => Math.min(...Array.from({ length: CONFIG.hall.doors }, (_
 }))
 
 describe('los espíritus que entran en el paciente', () => {
-  it('en diez minutos vienen todos: animales y otras formas', () => {
+  it('en tres cuartos de hora vienen todos: animales y otras formas', () => {
     expect(SPIRITS).toEqual(['pantera', 'bufeo', 'boa', 'colibri', 'ayahuma', 'flor'])
     for (const seed of [2, 7]) {
       const seen = new Set()
-      tour(seed, 900, (st) => { if (st.spirit.active) seen.add(st.spirit.form) })
+      tour(seed, 2700, (st) => { if (st.spirit.active) seen.add(st.spirit.form) })
       expect([...seen].sort()).toEqual([...SPIRITS].sort())
     }
   })
   it('entran por una puerta que se está mirando, llegan al cuerpo achicándose y desaparecen en él', () => {
     let trips = 0
     let was = null
-    tour(7, 600, (st) => {
+    tour(7, 1800, (st) => {
       const s = st.spirit
       if (s.active && !was) {
         trips++
@@ -65,7 +65,7 @@ describe('los espíritus que entran en el paciente', () => {
       was = s.active ? { ...s } : null
     }, { dt: 0.05 })
   })
-  it('vienen cuando no hay seres dorados junto a la camilla', () => {
+  it('vienen cuando no hay seres dorados junto al cojín', () => {
     tour(5, 600, (st) => { if (st.spirit.active) expect(st.golden.every((g) => g.tend === 0)).toBe(true) })
   })
   it('ningún doctor tapa la vista mientras pasa algo', () => {
@@ -87,7 +87,7 @@ describe('los espíritus que entran en el paciente', () => {
   it('al entrar, el paciente queda de oro o cambiando de color un buen rato, y se le pasa', () => {
     const modes = new Set()
     let bright = 0, jump = 0, was = 0, rest = 0
-    const { events } = tour(7, 700, (st) => {
+    const { events } = tour(7, 1500, (st) => {
       const { spell } = st
       if (spell.k > 0) modes.add(spell.mode); else rest++
       if (spell.k > 0.95) bright++
@@ -113,14 +113,14 @@ describe('los espíritus que entran en el paciente', () => {
 })
 
 describe('los ángeles', () => {
-  it('pasan a veces, y en veinte minutos se ven los cuatro', () => {
+  it('pasan a veces, y en una hora se ven los cuatro', () => {
     expect(ANGELS).toEqual(['serafin', 'querubin', 'ofanim', 'guardianes'])
     const seen = new Set()
     let on = 0
-    tour(7, 1200, (st) => { if (st.angel.active) { seen.add(st.angel.form); on++ } })
+    tour(7, 3600, (st) => { if (st.angel.active) { seen.add(st.angel.form); on++ } })
     expect([...seen].sort()).toEqual([...ANGELS].sort())
-    expect(on / 12000).toBeGreaterThan(0.08)
-    expect(on / 12000).toBeLessThan(0.4)
+    expect(on / 36000).toBeGreaterThan(0.02)
+    expect(on / 36000).toBeLessThan(0.4)
   })
   it('los guardianes son cuatro, uno por esquina; los demás van de a uno', () => {
     for (const form of ANGELS) expect(angelCount(CONFIG, form)).toBe(form === 'guardianes' ? 4 : 1)
@@ -135,7 +135,7 @@ describe('los ángeles', () => {
   it('cruzan por el lado que se mira, lejos de la cámara y de las columnas, sin saltos', () => {
     const viewer = 0.4, lens = 23.4
     let was = null, frames = 0
-    tour(7, 1200, (st) => {
+    tour(7, 3600, (st) => {
       const { angel } = st
       if (!angel.active) { was = null; return }
       const now = Array.from({ length: angelCount(CONFIG, angel.form) }, (_, i) => angelAt(CONFIG, angel, i, {}))
@@ -176,7 +176,7 @@ describe('los ángeles', () => {
   it('la brasa del serafín toca al paciente: lo deja de oro y llena la sala de humo', () => {
     let checked = 0
     let was = null
-    tour(7, 1200, (st, out) => {
+    tour(7, 3600, (st, out) => {
       if (st.ember.k > 0) expect(st.angel.form).toBe('serafin')
       if (was?.ember > 0 && st.ember.k === 0) {
         checked++
@@ -195,10 +195,10 @@ describe('los humos divinos', () => {
   it('pasan a veces y de distintas clases', () => {
     const seen = new Set()
     let on = 0
-    tour(7, 900, (st) => { if (st.smoke.active) { on++; seen.add(st.smoke.kind) } })
+    tour(7, 3600, (st) => { if (st.smoke.active) { on++; seen.add(st.smoke.kind) } })
     expect(seen).toEqual(new Set(Object.keys(CONFIG.smoke.kinds)))
-    expect(on / 9000).toBeGreaterThan(0.2)
-    expect(on / 9000).toBeLessThan(0.7)
+    expect(on / 36000).toBeGreaterThan(0.2)
+    expect(on / 36000).toBeLessThan(0.7)
   })
   it('cada bocanada nace y muere transparente, y nunca se pega a la cámara', () => {
     const viewer = 0.4
@@ -287,7 +287,7 @@ describe('lo que pasa cuando un ser dorado se acerca', () => {
 })
 
 describe('la sala llena de flores', () => {
-  it('pasa a veces: brota desde la camilla hacia afuera, queda un rato y se cierra', () => {
+  it('pasa a veces: brota desde el cojín hacia afuera, queda un rato y se cierra', () => {
     let full = 0, none = 0, jump = 0
     const was = []
     const { events } = tour(7, 900, (st) => {
@@ -317,19 +317,196 @@ describe('la sala llena de flores', () => {
   })
 })
 
+describe('las pausas entre unos y otros', () => {
+  it('cada visita tiene su rato: nadie se encima y siempre queda la sala en calma antes del siguiente', () => {
+    for (const seed of [2, 3, 5, 7]) {
+      let calm = 0, was = false, empty = 0, arrivals = 0
+      tour(seed, 2400, (st) => {
+        const on = [st.visit, st.spirit, st.angel, st.great, st.crown, st.grand].filter((w) => w.active).length
+        expect(on).toBeLessThanOrEqual(1)
+        if (on && !was && st.t > 30) { arrivals++; expect(calm).toBeGreaterThan(13) }
+        if (on) calm = 0; else { calm += 0.1; empty++ }
+        was = on > 0
+      })
+      expect(arrivals).toBeGreaterThan(20) // con calma, pero sin que la sala quede muerta
+      expect(empty / 24000).toBeGreaterThan(0.45)
+    }
+  })
+})
+
+describe('las grandes visitas', () => {
+  const viewer = 0.4, FORMS = ['hongo', 'venado', 'ajolote', 'sirena']
+  /** Hace venir a una y entrega cada cuadro. */
+  const bring = (form, each = () => {}, sec = 75) => {
+    const rand = seeded(7), state = createClinic(CONFIG, slotClass, rand), events = []
+    Object.assign(state.visit, { wait: 90 })
+    state.own.grands.left = [form]
+    state.grand.wait = 0
+    for (let i = 0; i < sec * 20; i++) {
+      state.viewer = viewer
+      events.push(...stepClinic(state, CONFIG, 0.05, eco, rand))
+      each(state)
+    }
+    return { state, events }
+  }
+  it('vienen a veces, por turno: la boa primero, y en dos horas pasan todas', () => {
+    expect(Object.keys(CONFIG.grand.forms)).toEqual(FORMS)
+    for (const seed of [2, 7]) {
+      const order = []
+      let was = null
+      tour(seed, 7200, (st) => {
+        const now = st.great.active ? 'boa' : st.grand.active ? st.grand.form : null
+        if (now && now !== was) order.push(now)
+        was = now
+      }, { dt: 0.2 })
+      expect(order[0]).toBe('boa')
+      expect(new Set(order)).toEqual(new Set(['boa', ...FORMS]))
+      order.forEach((f, i) => { if (i) expect(f).not.toBe(order[i - 1]) })
+    }
+  })
+  it('entran por el fondo, se quedan a un lado de la lámpara, a la vista, y se van sin saltos ni choques', () => {
+    for (const form of ['hongo', 'venado', 'sirena']) {
+      for (const who of form === 'venado' ? [0, 1] : [0]) {
+        let was = null, seen = 0, first = null, last = null
+        bring(form, (st) => {
+          if (!st.grand.active) { was = null; return }
+          const p = grandAt(CONFIG, st.grand, who, {})
+          first ??= { ...p }; last = { ...p }
+          expect(p.k).toBeGreaterThan(0.45) // nunca se esfuma: entra y sale con su cuerpo
+          expect(toColumn(p)).toBeGreaterThan(8)
+          expect(Math.hypot(p.x - Math.cos(viewer) * 23.4, p.z - Math.sin(viewer) * 23.4)).toBeGreaterThan(20)
+          if (was) expect(Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z)).toBeLessThan(0.6)
+          if (p.stay === 1) {
+            seen++
+            const off = Math.abs(Math.atan2(Math.sin(Math.atan2(p.z, p.x) - viewer), Math.cos(Math.atan2(p.z, p.x) - viewer)))
+            expect(off).toBeGreaterThan(1.7) // al fondo
+            expect(off).toBeLessThan(2.5) // pero no detrás de la lámpara
+            expect(p.k).toBeCloseTo(1, 5)
+          }
+          was = { ...p }
+        })
+        expect(seen).toBeGreaterThan(200)
+        for (const p of [first, last]) {
+          // Cruza el portal hasta perderse entera del otro lado.
+          expect(reach(p)).toBeGreaterThan(CONFIG.hall.radius + 6)
+          const a = Math.atan2(p.z, p.x) / (Math.PI / 4)
+          expect(Math.abs(a - Math.round(a))).toBeLessThan(0.01)
+        }
+      }
+    }
+  })
+  it('si la cámara gira, la acompañan de a poco para no quedar detrás de la lámpara', () => {
+    const rand = seeded(7), state = createClinic(CONFIG, slotClass, rand)
+    state.visit.wait = 90
+    state.own.grands.left = ['hongo']
+    state.grand.wait = 0
+    let seen = 0, was = null
+    for (let i = 0; i < 32 * 20; i++) {
+      const look = 0.4 + i * 0.05 * 0.03 // lo que gira sola
+      state.viewer = look
+      stepClinic(state, CONFIG, 0.05, eco, rand)
+      const p = grandAt(CONFIG, state.grand, 0, {})
+      if (was) expect(Math.hypot(p.x - was.x, p.z - was.z)).toBeLessThan(0.6)
+      was = p
+      if (p.stay !== 1) continue
+      seen++
+      const a = Math.atan2(p.z, p.x) - look, off = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))
+      expect(Math.abs(off - (Math.PI - CONFIG.grand.side))).toBeLessThan(0.12)
+    }
+    expect(seen).toBeGreaterThan(200)
+  })
+  it('el venado va por el suelo y el águila por el aire, uno a cada lado', () => {
+    bring('venado', (st) => {
+      if (!st.grand.active) return
+      const deer = grandAt(CONFIG, st.grand, 0, {}), eagle = grandAt(CONFIG, st.grand, 1, {})
+      expect(deer.y).toBe(0)
+      expect(eagle.y).toBeGreaterThan(8)
+      expect(Math.hypot(deer.x - eagle.x, deer.z - eagle.z)).toBeGreaterThan(15)
+    })
+  })
+  it('el ajolote es más grueso que la boa y da la vuelta entera por la bóveda sin tocar nada', () => {
+    expect(CONFIG.grand.forms.ajolote.girth).toBeGreaterThan(CONFIG.great.girth)
+    let top = 0, seen = 0
+    const { state } = bring('ajolote', (st) => {
+      if (!st.grand.active) return
+      for (let k = 0; k <= 16; k++) {
+        const p = spineAt(CONFIG, st.grand, (k / 16) * CONFIG.grand.forms.ajolote.long, {})
+        if (reach(p) > CONFIG.hall.radius) continue
+        seen++
+        top = Math.max(top, p.y)
+        expect(toColumn(p)).toBeGreaterThan(4.6 + CONFIG.grand.forms.ajolote.girth)
+        expect(Math.hypot(p.x - Math.cos(viewer) * 23.4, p.y - 16.4, p.z - Math.sin(viewer) * 23.4)).toBeGreaterThan(8)
+      }
+    })
+    expect(seen).toBeGreaterThan(1000)
+    expect(top).toBeGreaterThan(28)
+    expect(state.grand.active).toBe(false)
+  })
+  it('cada una trae su ambiente: de a poco, y al irse no queda nada', () => {
+    const peak = {}
+    for (const form of FORMS) {
+      const top = peak[form] = { weight: 0, vivid: 0, volt: 0 }, was = { ...top }
+      const { state, events } = bring(form, (st) => {
+        for (const key in top) {
+          top[key] = Math.max(top[key], st.mood[key])
+          expect(Math.abs(st.mood[key] - was[key])).toBeLessThan(0.02)
+          was[key] = st.mood[key]
+        }
+      })
+      expect(events.filter((e) => e.kind === 'grand').map((e) => e.target)).toEqual([form])
+      expect(state.mood).toEqual({ weight: 0, vivid: 0, volt: 0 })
+    }
+    for (const form of ['hongo', 'venado']) { expect(peak[form].weight).toBeGreaterThan(0.6); expect(peak[form].vivid).toBeGreaterThan(0.8) }
+    expect(peak.venado.volt).toBe(1)
+    for (const form of ['hongo', 'ajolote', 'sirena']) expect(peak[form].volt).toBeLessThan(0.5)
+    expect(peak.sirena.weight).toBe(0)
+  })
+  it('la boa sigue siendo oscura: pesa, pero sin color ni electricidad', () => {
+    let on = 0
+    tour(7, 420, (st) => { if (st.great.weight === 1) { on++; expect(st.mood).toEqual({ weight: 0, vivid: 0, volt: 0 }) } })
+    expect(on).toBeGreaterThan(50)
+  })
+})
+
+describe('la luz en la coronilla', () => {
+  it('a veces, meditando, baja una luz y le entra por la coronilla', () => {
+    for (const seed of [2, 7]) {
+      let on = 0
+      const { events } = tour(seed, 3600, (st) => { if (st.crown.active) on++ })
+      const n = events.filter((e) => e.kind === 'crown').length
+      expect(n).toBeGreaterThanOrEqual(3)
+      expect(on / 36000).toBeLessThan(0.15)
+    }
+  })
+  it('primero baja y recién después lo llena; se enciende y se apaga de a poco, y él sube un poco', () => {
+    let was = null, high = 0, full = 0
+    tour(7, 2400, (st) => {
+      const { crown: c } = st
+      for (const v of [c.k, c.down, c.fill]) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1) }
+      if (c.fill > 0) expect(c.down).toBe(1)
+      if (was) expect(Math.abs(c.k - was.k)).toBeLessThan(0.1)
+      if (!c.active) expect(c.k).toBe(0)
+      if (c.fill === 1 && c.k > 0.9) { full++; high = Math.max(high, st.patient.y) }
+      was = { ...c }
+    })
+    expect(full).toBeGreaterThan(20)
+    expect(high).toBeGreaterThan(CONFIG.patient.low + 1.5)
+  })
+})
+
 describe('la gran boa negra', () => {
   const viewer = 0.4
-  it('pasa a veces: nunca en los primeros dos minutos, y a lo más ocupa un quinto del tiempo', () => {
+  it('pasa a veces: nunca en los primeros dos minutos, y es de las raras', () => {
     for (const seed of [2, 7]) {
       let on = 0, trips = 0, was = false
-      tour(seed, 1500, (st) => {
+      tour(seed, 5400, (st) => {
         const { active } = st.great
         if (active) { on++; expect(st.t).toBeGreaterThan(120) }
         if (active && !was) trips++
         was = active
       })
-      expect(trips).toBeGreaterThanOrEqual(3)
-      expect(on / 15000).toBeLessThan(0.2)
+      expect(trips).toBeGreaterThanOrEqual(2)
+      expect(on / 54000).toBeLessThan(0.08)
     }
   })
   it('entra por el fondo, sube por la bóveda sobre quien mira y sale por otra puerta', () => {
@@ -400,5 +577,76 @@ describe('el azar propio', () => {
       return seen
     }
     expect(forms(0)).toEqual(forms(1))
+  })
+})
+
+describe('las oleadas y el umbral', () => {
+  const anyone = (st) => st.visit.active || st.spirit.active || st.angel.active || st.great.active || st.crown.active || st.grand.active
+  it('en un rato largo hay varias oleadas, y entre una y otra él queda solo', () => {
+    for (const seed of [2, 7]) {
+      let still = 0, long = 0, n = 0
+      tour(seed, 1800, (st) => {
+        if (hushAt(CONFIG, st.tide, st.t) < 1) { still = 0; return }
+        if (!still) n++
+        still += 0.1
+        long = Math.max(long, still)
+        expect(anyone(st)).toBe(false)
+        // Nadie a la vista: todos del otro lado de los portales.
+        for (const s of [...st.doctors, ...st.eyes, ...st.serpents]) if (still > 4) { expect(reach(s)).toBeGreaterThan(CONFIG.hall.radius + 2); expect(s.visible).toBe(false) }
+      })
+      expect(n).toBeGreaterThanOrEqual(4)
+      expect(n).toBeLessThanOrEqual(9)
+      expect(long).toBeGreaterThan(30)
+      expect(long).toBeLessThan(60)
+    }
+  })
+  it('se van y vuelven caminando por las puertas, sin saltos ni rozar columnas', () => {
+    const was = new Map()
+    let crossed = 0
+    tour(7, 600, (st) => {
+      const u = hushAt(CONFIG, st.tide, st.t)
+      for (const s of [...st.doctors, ...st.eyes, ...st.serpents]) {
+        const p = { x: s.x, y: s.y, z: s.z }, q = was.get(s)
+        was.set(s, p)
+        if (reach(p) > CONFIG.hall.radius + 2) continue // del otro lado nadie lo ve
+        if (u > 0) {
+          expect(toColumn(p)).toBeGreaterThan(6)
+          if (reach(p) > CONFIG.hall.radius - 6) { crossed++; expect(p.y).toBeLessThan(18) }
+        }
+        if (u > 0 && q && reach(q) < CONFIG.hall.radius + 2) expect(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)).toBeLessThan(1.4)
+      }
+    })
+    expect(crossed).toBeGreaterThan(50)
+  })
+  it('la tensión crece con la oleada y las pausas se acortan; en el umbral no queda nada', () => {
+    const early = [], late = []
+    for (const seed of [2, 3, 5, 7]) {
+      let calm = 0, was = false, heat = 0
+      tour(seed, 3600, (st) => {
+        const on = anyone(st)
+        if (on && !was && st.t > 30 && hushAt(CONFIG, st.tide, st.t) === 0) (heat < 0.3 ? early : heat > 0.8 ? late : []).push(calm)
+        if (!on && was) heat = st.tide.heat
+        calm = on ? 0 : calm + 0.1
+        was = on
+        expect(st.tide.heat).toBeGreaterThanOrEqual(0)
+        expect(st.tide.heat).toBeLessThanOrEqual(1)
+        if (hushAt(CONFIG, st.tide, st.t) === 1) expect(st.tide.heat).toBe(0)
+      })
+    }
+    const mid = (l) => l.sort((a, b) => a - b)[l.length >> 1]
+    expect(early.length).toBeGreaterThan(5)
+    expect(late.length).toBeGreaterThan(5)
+    expect(mid(late)).toBeLessThan(mid(early) * 0.75)
+  })
+  it('agitar en pleno umbral los trae de vuelta', () => {
+    const rand = seeded(7), state = createClinic(CONFIG, slotClass, rand)
+    state.viewer = 0.4
+    for (let i = 0; i < 9000 && hushAt(CONFIG, state.tide, state.t) < 1; i++) stepClinic(state, CONFIG, 0.1, eco, rand)
+    expect(hushAt(CONFIG, state.tide, state.t)).toBe(1)
+    scareClinic(state, CONFIG, 1)
+    for (let i = 0; i < 200; i++) stepClinic(state, CONFIG, 0.1, eco, rand)
+    expect(hushAt(CONFIG, state.tide, state.t)).toBe(0)
+    expect(state.visit.active).toBe(true)
+    for (const d of state.doctors) expect(reach(d)).toBeLessThan(25)
   })
 })

@@ -32,7 +32,7 @@ describe('población de la CLÍNICA', () => {
     expect(slotPosition(state, 14, {}).visible).toBe(false)
     expect(slotPosition(state, 0, {}).visible).toBe(true)
   })
-  it('nadie sale de la sala ni atraviesa la camilla', () => {
+  it('nadie sale de la sala ni atraviesa el cojín', () => {
     const m = make()
     run(m, 200, (st) => {
       for (const s of st.slots) {
@@ -49,7 +49,7 @@ describe('la visita de los seres dorados', () => {
   it('pasan a veces: llegan pronto, se van y después descansan', () => {
     const m = make()
     let there = 0, away = 0, visits = 0, was = false
-    run(m, 300, (st) => {
+    run(m, 420, (st) => {
       const now = present(st).length > 0
       if (now) there++; else away++
       if (now && !was) visits++
@@ -62,7 +62,7 @@ describe('la visita de los seres dorados', () => {
   it('el primero entra antes de los 20 segundos', () => {
     expect(kinds(run(make(), 20))).toContain('arrive')
   })
-  it('entran por una puerta, llegan a la camilla y salen por OTRA', () => {
+  it('entran por una puerta, llegan al cojín y salen por OTRA', () => {
     for (let seed = 1; seed <= 8; seed++) {
       const m = make(seed)
       const g = m.state.golden
@@ -106,7 +106,7 @@ describe('la visita de los seres dorados', () => {
       })
     }
   })
-  it('cuando vienen varios no se enciman junto a la camilla', () => {
+  it('cuando vienen varios no se enciman junto al cojín', () => {
     let groups = 0
     for (let seed = 1; seed <= 10; seed++) {
       run(make(seed), 60, (st) => {
@@ -186,6 +186,14 @@ describe('la sala viva', () => {
     expect(fold).toBeGreaterThan(0.6)
     expect(got).toContain('arrive')
   })
+  it('agitar llama a los dorados aunque hubiera otro en camino, y ese les deja el turno', () => {
+    const m = make()
+    while (!(m.state.spirit.wait < Infinity)) run(m, 0.05)
+    run(m, 5)
+    scareClinic(m.state, CONFIG, 1)
+    expect(kinds(run(m, 6))).toContain('arrive')
+    run(m, 25, (st) => { if (st.visit.active) expect(st.spirit.active || st.angel.active || st.crown.active).toBe(false) })
+  })
   it('agitar mientras ya hay visita no la corta ni la duplica', () => {
     const m = make()
     run(m, 22)
@@ -198,7 +206,7 @@ describe('la sala viva', () => {
   it('cada suceso declarado ocurre, y nombra solo a dorados presentes', () => {
     const m = make()
     const seen = new Set()
-    run(m, 300, (st, out) => {
+    run(m, 1800, (st, out) => {
       for (const e of out) {
         if (!e.kind) continue
         seen.add(e.kind)
@@ -219,14 +227,14 @@ describe('distintos seres dorados', () => {
   /** Corre hasta ver las cinco formas y entrega cada cuadro con visita. */
   const tour = (seed, each) => {
     const m = make(seed), seen = new Set()
-    run(m, 420, (st) => {
+    run(m, 1100, (st) => {
       const now = present(st)
       if (now.length) seen.add(st.visit.form)
       for (const g of now) each(g, st, CONFIG.golden.forms[st.visit.form])
     }, 'quietud', 0.1)
     return seen
   }
-  it('en siete minutos pasan todas las formas, y cada grupo es del tamaño de la suya', () => {
+  it('en dieciocho minutos pasan todas las formas, y cada grupo es del tamaño de la suya', () => {
     expect(FORMS).toEqual(['altos', 'doctorcitos', 'carruaje', 'fenix', 'abeja'])
     for (const seed of [2, 7]) {
       const seen = tour(seed, (g, st, form) => {
@@ -341,7 +349,7 @@ describe('el sol dorado', () => {
   it('algunas visitas dejan todo dorado: llega entero, dura unos segundos y se va', () => {
     const m = make()
     let peak = 0, bright = 0, frames = 0
-    const got = kinds(run(m, 420, (st) => {
+    const got = kinds(run(m, 700, (st) => {
       peak = Math.max(peak, st.sun); frames++
       if (st.sun > 0.8) bright++
       expect(st.sun).toBeGreaterThanOrEqual(0)

@@ -42,13 +42,18 @@ const deck = () => ({ left: [], last: null })
 export function createSpirits(cfg, seed) {
   const rand = dice(seed)
   return {
-    rand, resting: true,
+    rand, resting: true, queue: [], // `queue`: quiénes faltan en este descanso
     spirits: deck(), angels: deck(), smokes: deck(), modes: deck(),
     spirit: { active: false, wait: Infinity, t: 0, form: null, k: 0, x: 0, y: 0, z: 0, heading: 0, a: 0, way: 1 },
     angel: { active: false, wait: Infinity, t: 0, form: null, from: 0, turn: 2, base: 0 },
     ember: { k: 0, t: 0, x: 0, y: 0, z: 0, from: null },
-    // La gran boa: `rests` son los descansos desde su última pasada.
-    great: { active: false, wait: Infinity, t: 0, idle: 0, trips: 0, rests: 0, weight: 0, route: null },
+    great: { active: false, wait: Infinity, t: 0, idle: 0, trips: 0, weight: 0, route: null },
+    // Las otras grandes. `rests` son los descansos desde la última; la primera es la boa.
+    grands: { left: ['boa'], last: null }, rests: 0,
+    grand: { active: false, wait: Infinity, t: 0, form: null, back: 0, side: 1, door: 0, route: null },
+    mood: { weight: 0, vivid: 0, volt: 0 },
+    // La luz: `down` cuánto ha bajado, `fill` hasta dónde lo llena, `k` cuánto brilla.
+    crown: { active: false, wait: Infinity, t: 0, k: 0, down: 0, fill: 0, dry: 0 },
     // `t` son los segundos que le quedan de efecto; `k`, cuánto se nota.
     spell: { k: 0, t: 0, mode: 'oro' },
     // Lo que hace la visita: `n` cuenta cuántas van; la primera siempre es una purga.
@@ -81,7 +86,7 @@ function stepSpirit(state, own, cfg, dt, tell) {
   } else s.t += dt
   const { patient } = state, [door, over] = cfg.spirits.forms[s.form].y
   const px = s.x, pz = s.z
-  // Llega por el eje de la puerta, rodea la camilla y entra en el pecho.
+  // Llega por el eje de la puerta, rodea el cojín y entra en el pecho.
   const come = smooth(s.t / comeSec), circle = smooth((s.t - comeSec) / circleSec), into = clamp01((s.t - comeSec - circleSec) / enterSec)
   const r = cfg.hall.radius - 1 + (bedside - cfg.hall.radius + 1) * come
   const a = s.a + s.way * circle * 2.4
@@ -161,10 +166,10 @@ function stepEmber(state, own, cfg, dt, tell) {
   const { ember: e, smoke } = own
   if (!e.from) return
   e.t += dt
-  const u = smooth(e.t / cfg.angels.emberSec), { patient } = state
-  e.x = e.from.x + (patient.x + 2 - e.from.x) * u
-  e.z = e.from.z * (1 - u)
-  e.y = e.from.y + (patient.y + 0.4 - e.from.y) * u + Math.sin(Math.PI * u) * 3
+  const u = smooth(e.t / cfg.angels.emberSec), { patient } = state, { face, crown } = cfg.patient
+  e.x = e.from.x + (Math.cos(face) - e.from.x) * u
+  e.z = e.from.z + (Math.sin(face) - e.from.z) * u
+  e.y = e.from.y + (patient.y + crown * 0.65 - e.from.y) * u + Math.sin(Math.PI * u) * 3
   if (u < 1) return
   e.k = 0
   e.from = null
@@ -175,13 +180,29 @@ function stepEmber(state, own, cfg, dt, tell) {
   tell('smoke', { target: 'gloria' })
 }
 
+// ─── La luz en la coronilla ────────────────────────────────────────────────
+function stepCrown(own, cfg, dt, tell) {
+  const { crown: c } = own, { fallSec, fillSec, holdSec, fadeSec } = cfg.crown
+  if (!c.active) {
+    c.wait -= dt
+    if (c.wait > 0) return
+    Object.assign(c, { active: true, wait: Infinity, t: 0 })
+    tell('crown')
+  } else c.t += dt
+  const end = fallSec + fillSec + holdSec + fadeSec
+  c.active = c.t < end
+  c.down = smooth(c.t / fallSec)
+  c.fill = smooth((c.t - fallSec) / fillSec)
+  c.k = c.active ? smooth(c.t / 2) * smooth((end - c.t) / fadeSec) : 0
+}
+
 // ─── La gran boa negra ─────────────────────────────────────────────────────
 // La madre boa de los relatos del río y del monte (Yacumama, Sachamama), de un negro que
 // se traga la luz. Entra por una puerta, sube por la bóveda, pasa sobre quien mira y se va.
 
 /** Su camino entero: puntos seguidos y a qué distancia de la puerta queda cada uno. */
-function layRoute(cfg, from, way) {
-  const { ring, low, high } = cfg.great, wall = cfg.hall.radius
+function layRoute(cfg, from, way, { ring, low, high }) {
+  const wall = cfg.hall.radius
   const turn = TAU + TAU / cfg.hall.doors, a0 = doorAngle(cfg, from), knots = []
   const put = (a, r, y) => knots.push([Math.cos(a) * r, y, Math.sin(a) * r])
   for (const r of [wall + 8, wall, 44, 35, 28]) put(a0, r, low - 1)
@@ -205,7 +226,7 @@ function layRoute(cfg, from, way) {
 
 /** El punto del cuerpo que va a `behind` unidades de la punta. Afuera de la sala sigue derecho. */
 export function spineAt(cfg, great, behind, out) {
-  const { points, at, long } = great.route, d = great.t * cfg.great.speed - behind
+  const { points, at, long } = great.route, d = great.t * (cfg.grand.forms[great.form] ?? cfg.great).speed - behind
   let i = 0, hi = at.length - 2
   while (i < hi) { const m = (i + hi + 1) >> 1; if (at[m] <= d) i = m; else hi = m - 1 }
   const u = (d - at[i]) / (at[i + 1] - at[i]), a = points[i], b = points[i + 1] // u se sale de 0..1 en las puntas
@@ -223,7 +244,7 @@ function stepGreat(state, own, cfg, dt, tell) {
     g.idle += dt
     if (g.wait <= 0 && !own.spirit.active && !own.angel.active && !state.visit.active) {
       const way = own.rand() < 0.5 ? -1 : 1
-      Object.assign(g, { active: true, wait: Infinity, t: 0, idle: 0, rests: 0, trips: g.trips + 1, route: layRoute(cfg, doorAt(cfg, behind(state, own) + Math.PI / 8), way) })
+      Object.assign(g, { active: true, wait: Infinity, t: 0, idle: 0, trips: g.trips + 1, route: layRoute(cfg, doorAt(cfg, behind(state, own) + Math.PI / 8), way, cfg.great) })
       tell('great')
     }
   } else {
@@ -235,7 +256,59 @@ function stepGreat(state, own, cfg, dt, tell) {
   g.weight = toward(g.weight, inside ? 1 : 0, dt / easeSec)
 }
 
-// ─── Lo que pasa junto a la camilla ────────────────────────────────────────
+// ─── Las otras grandes visitas ─────────────────────────────────────────────
+// El hombre hongo-abeja; el venado y el águila, juntos; el ajolote de oro; y la sirena del ayahuma (Couroupita).
+
+/** Dónde está la visita: `who` 1 es el águila, que va por el lado contrario al del venado. */
+export function grandAt(cfg, grand, who, out) {
+  const { enterSec, staySec, leaveSec, ring, side: off } = cfg.grand, { fly, y = 0 } = cfg.grand.forms[grand.form]
+  const s = who ? -grand.side : grand.side, stand = grand.back + s * off
+  const inn = clamp01(grand.t / enterSec), go = clamp01((grand.t - enterSec - staySec) / leaveSec), gone = go > 0
+  // Entra por la puerta de su lado y se va por la siguiente. Entre las columnas va derecho.
+  const door = doorAngle(cfg, grand.door + s * (gone ? 2 : 1))
+  const far = gone ? smooth((go - 0.35) / 0.65) : 1 - smooth(inn), turned = gone ? 1 - smooth(go / 0.4) : smooth((0.16 - far) / 0.16)
+  const beyond = cfg.hall.radius + 8 // del otro lado del portal, entera
+  const r = ring + (beyond - ring) * far, a = door + Math.atan2(Math.sin(stand - door), Math.cos(stand - door)) * turned
+  out.x = Math.cos(a) * r
+  out.z = Math.sin(a) * r
+  const inside = smooth((44 - r) / 18)
+  out.y = who ? 10.5 + (fly - 10.5) * inside + Math.sin(grand.t * 0.9) * 1.1 : y && y + Math.sin(grand.t * 0.7) * 0.9
+  out.k = 0.55 + 0.45 * inside // en la puerta, del tamaño que cabe por ella
+  out.stay = inn === 1 && !gone ? 1 : 0
+  // De cara al centro; al irse se da vuelta antes de tomar el pasillo.
+  out.heading = a + Math.PI * (gone ? 1 - smooth(go / 0.45) : 1)
+  return out
+}
+
+function stepGrand(state, own, cfg, dt, tell) {
+  const { grand: g, mood, rand } = own, { enterSec, staySec, leaveSec, easeSec, forms } = cfg.grand
+  let here = false
+  if (!g.active) {
+    g.wait -= dt
+    if (g.wait <= 0) {
+      const form = g.next ?? deal(own.grands, Object.keys(forms), rand), back = behind(state, own), side = rand() < 0.5 ? -1 : 1
+      const f = forms[form], door = doorAt(cfg, back + Math.PI / 8)
+      Object.assign(g, { active: true, wait: Infinity, t: 0, form, next: null, back, side, door, given: false, route: f.long ? layRoute(cfg, door, side, f) : null })
+      tell('grand', { target: form })
+    }
+  }
+  if (g.active) {
+    g.t += dt
+    if (state.viewer !== null) {
+      // La cámara gira sola: la acompaña, a paso lento.
+      const off = state.viewer + Math.PI - g.back
+      g.back += Math.max(-0.12 * dt, Math.min(0.12 * dt, Math.atan2(Math.sin(off), Math.cos(off))))
+    }
+    const f = forms[g.form], end = g.route ? (g.route.long + f.long) / f.speed : enterSec + staySec + leaveSec
+    here = g.t < (g.route ? (g.route.long + f.long * 0.4) / f.speed : end - leaveSec * 0.6)
+    if (f.gives && !g.given && g.t > enterSec + staySec * 0.35) { g.given = true; possess(own, cfg, f.gives) }
+    if (g.t >= end) g.active = false
+  }
+  // Su ambiente llega y se va de a poco.
+  for (const key in mood) mood[key] = toward(mood[key], here ? forms[g.form][key] : 0, dt / easeSec)
+}
+
+// ─── Lo que pasa junto al cojín ───────────────────────────────────────────
 // A veces es una purga; otras le salen cosas doradas, le ponen flores o le brotan.
 const GIFTS = ['purga', 'oro', 'siembra', 'florece']
 const spot = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v) }
@@ -276,14 +349,14 @@ export function giftAt(cfg, state, i, out) {
   if (!gift.active || gift.kind === 'purga') return out
   const u = (gift.t - (i / count) * (sec - flySec)) / flySec
   if (u <= 0 || u >= 1) return out
-  const bodyX = -3.6 + 7.2 * spot(i, 1), a = spot(i, 2) * TAU
+  const bodyX = -1.3 + 2.6 * spot(i, 1), bodyY = -1.6 + 3.8 * spot(i, 6), a = spot(i, 2) * TAU
   out.turn = a + u * 3
   if (gift.kind === 'siembra') {
     // De las manos de quien atiende al cuerpo, en arco.
     const from = gift.from[i % gift.from.length], v = smooth(u), off = 1 - v
     out.x = (from.x + Math.cos(a) * 1.5) * off + bodyX * 0.6 * v
     out.z = (from.z + Math.sin(a) * 1.5) * off
-    out.y = from.y * off + patient.y * v + Math.sin(Math.PI * u) * (2 + 3 * spot(i, 3))
+    out.y = from.y * off + (patient.y + bodyY * 0.6) * v + Math.sin(Math.PI * u) * (2 + 3 * spot(i, 3))
     out.k = smooth(u / 0.18) * smooth((1 - u) / 0.12)
     return out
   }
@@ -291,7 +364,7 @@ export function giftAt(cfg, state, i, out) {
   const free = smooth((u - 0.3) / 0.7), r = 0.7 + (5 + 6 * spot(i, 3)) * free, b = a + free * 2.5
   out.x = bodyX * (1 - free * 0.6) + Math.cos(b) * (r - 0.5) * free
   out.z = Math.sin(b) * r
-  out.y = Math.max(0.6, patient.y + 0.5 * Math.cos(a) + (4 + 7 * spot(i, 4)) * free * free)
+  out.y = Math.max(0.6, patient.y + bodyY + (4 + 7 * spot(i, 4)) * free * free)
   out.k = smooth(u / 0.3) * smooth((1 - u) / 0.25)
   return out
 }
@@ -354,10 +427,72 @@ function stepSmoke(state, own, cfg, dt, tell) {
     smoke.wait = between(everySec, rand)
     return
   }
-  smoke.wait -= dt
+  if (!ebbing(state.tide)) smoke.wait -= dt
   if (smoke.wait > 0) return
   waft(state, own, deal(own.smokes, Object.keys(kinds).filter((k) => k !== 'gloria'), rand))
   tell('smoke', { target: smoke.kind })
+}
+
+// ─── Las oleadas ───────────────────────────────────────────────────────────
+export const createTide = (cfg, rand) => ({ t: 0, len: between(cfg.tide.waveSec, rand), out: Infinity, still: 0, back: Infinity, heat: 0 })
+/** Cuánto se han retirado todos en el instante `t`: 0 están en la sala, 1 del otro lado. */
+export const hushAt = (cfg, tide, t) => clamp01((t - tide.out) / cfg.tide.outSec) * (1 - clamp01((t - tide.back) / cfg.tide.backSec))
+/** La oleada ya terminó: nadie más entra hasta la próxima. */
+export const ebbing = (tide) => tide.t >= tide.len
+/** En la cresta las pausas duran menos. */
+export const pace = (cfg, tide) => 1 - (1 - cfg.tide.pace) * tide.heat
+
+/** Lleva a alguien que está en (`a`, `r`) hacia el eje de su puerta y al otro lado de ella. */
+export function retreat(cfg, gate, u, a, r, out) {
+  const turn = 1 - smooth(u / 0.45), far = cfg.hall.radius + 8, d = r + (far - r) * smooth((u - 0.25) / 0.75)
+  const at = u > 0 ? gate + Math.atan2(Math.sin(a - gate), Math.cos(a - gate)) * turn : a
+  out.x = Math.cos(at) * d
+  out.z = Math.sin(at) * d
+}
+
+export function stepTide(state, own, cfg, dt, tell) {
+  const { tide } = state, { outSec, stillSec, backSec } = cfg.tide
+  tide.t += dt
+  if (ebbing(tide) && tide.out === Infinity) {
+    const alone = !state.visit.active && !present(own) && !state.purging && state.sunT < 0
+    if (alone) { Object.assign(tide, { out: state.t, still: between(stillSec, own.rand) }); tell('umbral') }
+  }
+  if (tide.out < Infinity && tide.back === Infinity && state.t > tide.out + outSec + tide.still) surge(state, cfg, tell)
+  if (state.t > tide.back + backSec + 6) tide.out = tide.back = Infinity
+  tide.heat = ebbing(tide) ? toward(tide.heat, 0, dt / 8) : smooth(tide.t / tide.len)
+}
+/** Empieza otra oleada: vuelven, y el primero que entra no se hace esperar. */
+export function surge(state, cfg, tell = () => {}) {
+  const { tide, visit, own } = state
+  Object.assign(tide, { t: 0, len: between(cfg.tide.waveSec, own.rand), heat: 0 })
+  if (tide.out < Infinity) { tide.back = state.t; tell('ola') }
+  visit.wait = Math.min(visit.wait, cfg.tide.backSec + 2)
+}
+
+const present = (own) => [own.spirit, own.angel, own.great, own.crown, own.grand].some((w) => w.active || w.wait < Infinity)
+/** ¿Hay alguien adentro, en camino o esperando su turno? */
+export const busy = (own) => own.queue.length > 0 || present(own)
+
+/** Los dos de este descanso: siempre un espíritu; el otro, un ángel, la luz u otro espíritu. */
+function program(own, cfg) {
+  const { rand, crown } = own, u = rand(), swap = rand() < 0.5
+  let other = 'spirit'
+  if (crown.dry > 2 || (u >= cfg.angels.chance && u < cfg.angels.chance + cfg.crown.chance)) other = 'crown'
+  else if (u < cfg.angels.chance) other = 'angel'
+  crown.dry = other === 'crown' ? 0 : crown.dry + 1
+  // La primera vez, el espíritu no se hace esperar.
+  return swap && own.spirits.last ? [other, 'spirit'] : ['spirit', other]
+}
+function call(own, cfg, who, tide) {
+  if (who === 'grand') {
+    const form = deal(own.grands, ['boa', ...Object.keys(cfg.grand.forms)], own.rand)
+    if (form === 'boa') who = 'great'
+    else own.grand.next = form
+  }
+  own[who].wait = between(cfg.calm.after, own.rand) * pace(cfg, tide)
+  if (who !== 'angel') return
+  own.angel.next ??= deal(own.angels, Object.keys(cfg.angels.forms), own.rand)
+  if (own.angel.next === 'serafin') own.smoke.wait = Infinity // que no empiece otro humo antes del suyo
 }
 
 /** Avanza a todos los que pasan. `tell(kind, extra)` avisa al registro. */
@@ -366,20 +501,20 @@ export function stepSpirits(state, own, cfg, dt, tell) {
   // Aprovechan el rato en que no hay seres dorados.
   const resting = !state.visit.active
   if (resting && !own.resting) {
-    const { great } = own
-    great.rests++
-    const heavy = great.rests >= cfg.great.rests[great.trips ? 1 : 0] && (!great.trips || rand() < cfg.great.chance || great.rests >= cfg.great.rests[2])
-    if (heavy) great.wait = 4 // y ese descanso es solo de ella
-    const pass = !heavy && rand() < cfg.angels.chance
-    if (pass) own.angel.wait = between(cfg.angels.after, rand)
-    if (!heavy && (rand() < cfg.spirits.chance || !pass || !own.spirits.last)) // el primero no se hace esperar
-      own.spirit.wait = between(cfg.spirits.after, rand)
+    const [first, least, most] = cfg.grand.rests, met = own.grands.last !== null
+    own.rests++
+    const heavy = own.rests >= (met ? least : first) && (!met || rand() < cfg.grand.chance || own.rests >= most)
+    if (heavy) own.rests = 0
+    own.queue = heavy ? ['grand'] : program(own, cfg)
   }
   own.resting = resting
+  if (resting && !ebbing(state.tide) && own.queue.length && !present(own)) call(own, cfg, own.queue.shift(), state.tide)
   stepGreat(state, own, cfg, dt, tell)
+  stepGrand(state, own, cfg, dt, tell)
   stepSpirit(state, own, cfg, dt, tell)
   stepAngel(state, own, cfg, dt, tell)
   stepEmber(state, own, cfg, dt, tell)
+  stepCrown(own, cfg, dt, tell)
   stepSmoke(state, own, cfg, dt, tell)
   stepGift(state, own, cfg, dt, tell)
   const { riseSec, fallSec } = cfg.spirits.spell
