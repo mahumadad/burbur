@@ -3,6 +3,7 @@
 // color de acento, y abajo una barra ancha de AGITAR. Click → cambia de mundo /
 // sacude. El nombre del mundo aparece ENCIMA de la tarjeta al pasar el mouse
 // (y un instante al seleccionar, útil en mobile sin hover).
+// En pantallas chicas la grilla queda recogida en un botón con el mundo actual.
 
 // Blob SVG por mundo (viewBox 0 0 24 24, pintado con el acento del mundo).
 const SHAPES = {
@@ -54,6 +55,21 @@ const CSS = `
 .wsel .shk:hover { color: var(--accent, #8fe04a); }
 body.is-shaking .wsel .shk .ico svg { animation: wsel-shk .55s ease; }
 @keyframes wsel-shk { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-13deg)} 75%{transform:rotate(13deg)} }
+.wsel .tog { display: none; }
+@media (max-width: 699px), (max-height: 500px) {
+  .wsel .tog { display: grid; position: relative; grid-column: 1; }
+  .wsel .tog::after { content: ''; position: absolute; right: 6px; top: 8px; width: 4px; height: 4px;
+    border: solid #eafff0; border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); opacity: .8; }
+  /* Abierto no se mueve de su sitio: pasa a ser la × que cierra. */
+  .wsel.open .tog .ico { display: none; }
+  .wsel.open .tog::after { content: '×'; position: static; width: auto; height: auto; border: 0; transform: none;
+    font: 300 28px/1 system-ui, sans-serif; color: #eafff0; }
+  .wsel .shk { grid-column: 2 / -1; height: 46px; }
+  .wsel:not(.open) { grid-template-columns: 46px 46px; }
+  .wsel:not(.open) button[data-id] { display: none; }
+}
+/* Teléfono acostado: más columnas, para no tapar la pantalla a lo alto. */
+@media (max-height: 500px) { .wsel.open { grid-template-columns: repeat(7, 46px); } }
 .wsel-lbl {
   position: fixed; z-index: 21; transform: translate(-50%, -100%);
   font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -90,6 +106,21 @@ export function createWorldSelector(worlds, current, onSelect, onShake) {
   const el = document.createElement('div')
   el.className = 'wsel'
   const btns = {}
+  const toggle = document.createElement('button')
+  toggle.className = 'tog'
+  toggle.title = 'Mundos'
+  function setOpen(open) {
+    el.classList.toggle('open', open)
+    toggle.setAttribute('aria-expanded', String(open))
+  }
+  function wear(id) {
+    toggle.style.setProperty('--tile-accent', byId[id].accent)
+    toggle.innerHTML = `<span class="ico" style="color:${byId[id].accent}"><svg viewBox="0 0 24 24">${shapeFor(id)}</svg></span>`
+  }
+  setOpen(false)
+  wear(current)
+  toggle.addEventListener('click', () => { hideLabel(); setOpen(!el.classList.contains('open')) })
+  document.addEventListener('pointerdown', (e) => { if (!el.contains(e.target)) setOpen(false) })
   for (const w of worlds) {
     const b = document.createElement('button')
     b.dataset.id = w.id
@@ -102,7 +133,7 @@ export function createWorldSelector(worlds, current, onSelect, onShake) {
     ico.style.color = w.accent
     ico.innerHTML = `<svg viewBox="0 0 24 24">${shapeFor(w.id)}</svg>`
     b.appendChild(ico)
-    b.addEventListener('click', () => onSelect(w.id))
+    b.addEventListener('click', () => { setOpen(false); onSelect(w.id) })
     b.addEventListener('pointerenter', () => showLabel(nameOf(w) + (w.ready ? '' : ' · próximamente'), b))
     b.addEventListener('pointerleave', hideLabel)
     el.appendChild(b)
@@ -111,6 +142,7 @@ export function createWorldSelector(worlds, current, onSelect, onShake) {
 
   // Tarjeta de AGITAR al final (mismo estilo). Llama al mismo trigger que los
   // gestos físicos (sacudir el móvil / el mouse), así todo pasa por un solo lugar.
+  el.appendChild(toggle)
   if (onShake) {
     const s = document.createElement('button')
     s.className = 'shk'
@@ -127,7 +159,9 @@ export function createWorldSelector(worlds, current, onSelect, onShake) {
     for (const k in btns) btns[k].setAttribute('aria-selected', String(k === id))
     // Mostrar el nombre del nuevo mundo un instante (en mobile no hay hover).
     const b = btns[id]
-    if (b) { showLabel(nameOf(byId[id]), b); setTimeout(hideLabel, 1400) }
+    if (b) wear(id)
+    // Recogido, el nombre va sobre el botón que quedó a la vista.
+    if (b) { showLabel(nameOf(byId[id]), b.getBoundingClientRect().width ? b : toggle); setTimeout(hideLabel, 1400) }
   }
   return { el, setActive }
 }
